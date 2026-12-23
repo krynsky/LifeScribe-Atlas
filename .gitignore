@@ -17,3 +17,7 @@ web/.vite/
 *.sqlite3-wal
 *.sqlite3-shm
 .env
+
+# Pinokio runtime state
+ENVIRONMENT
+logs/
