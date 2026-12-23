@@ -24,7 +24,7 @@ A local-first, single-person personal digital life atlas and analytics platform.
 - 🔒 **Local-first & reference-in-place** — original files stay untouched where they live; your data stays on your machine
 - 📊 **Zero-AI core** — search, filtering, people/tag graphs, classification, and all analytical dashboards work 100% locally with no LLM configured
 - 🧠 **Optional AI & local MCP** — connect local models (Ollama, LM Studio, llama.cpp), opt-in cloud APIs, or external agents (Antigravity, Claude Code, Codex, Gemini CLI) via `python run.py --mcp`
-- 🐳 **Single codebase, portable runtime** — run locally with `uv` + Python/React or self-host on your LAN with Docker
+- 🐳 **Single codebase, portable runtime** — run locally with `uv` + Python/React, 1-click install with [Pinokio](https://pinokio.co), or self-host on your LAN with Docker
 
 **Platform:** Windows, macOS, Linux (local web app & Docker)  
 **Status:** Active development (`v0.4.0`)
@@ -215,6 +215,28 @@ Run `uv run python run.py --mcp` (or point your MCP client at `.venv/Scripts/pyt
 
 ## 🚀 Getting Started
 
+### Pinokio (1-Click Install)
+
+LifeScribe Atlas includes a built-in [Pinokio](https://pinokio.co) 1-click launcher (`pinokio.json`, `pinokio.js`, `install.js`, `start.js`, `update.js`, `reset.js`), so you can install, launch, and update the app without manually configuring Python or Node.js:
+
+1. Install and open [Pinokio](https://pinokio.co).
+2. Click **Discover** → **Download from URL**.
+3. Enter this repository URL and click **Download**:
+   ```text
+   https://github.com/krynsky/LifeScribe-Atlas
+   ```
+4. Click **Install** — Pinokio automatically uses its bundled `uv` and `npm` to set up the Python 3.12+ virtual environment (`.venv`) and build the React frontend (`web/dist`).
+5. Click **Start** — LifeScribe Atlas launches on an automatically assigned loopback port (`127.0.0.1`) and opens inside Pinokio's **Open Web UI** tab.
+
+**Pinokio Notes:**
+- **Updates:** Click **Update** in the sidebar to pull the latest commits, sync Python dependencies, and rebuild the frontend.
+- **Reset:** Click **Reset** to wipe `.venv`, `web/node_modules`, and `web/dist` for a clean reinstall. Your personal archive data (`data_dir`) lives outside the app folder and is never deleted by Reset.
+- **Custom Data Directory:** You can optionally set `LIFESCRIBE_DATA_DIR` in Pinokio's **Configure** (`ENVIRONMENT`) tab, or choose your storage location on the first-run setup screen.
+- **Optional Enrichment Extras:** To enable local semantic embeddings, Whisper transcription, or OCR inside the Pinokio install, open the app's terminal in Pinokio and run:
+  ```bash
+  uv sync --extra embeddings --extra transcription --extra ocr
+  ```
+
 ### Quick Start (Local)
 
 **Windows (PowerShell):**
@@ -293,6 +315,8 @@ LifeScribe Atlas/
 ├── docs/               # User guide and import documentation
 ├── tests/              # pytest suite
 ├── scripts/            # Cross-platform startup scripts & app icon
+├── pinokio.json        # Pinokio launcher metadata & icon.png
+├── pinokio.js          # Pinokio dynamic sidebar menu (install.js, start.js, update.js, reset.js)
 ├── run.py              # CLI & server entrypoint
 ├── Dockerfile
 └── docker-compose.yml

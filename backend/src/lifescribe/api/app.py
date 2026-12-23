@@ -21,11 +21,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]
 WEB_DIST_DIR = PROJECT_ROOT / "web" / "dist"
 
 
+def _is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return False
+    low = host.lower().strip("[]")
+    return low in ("127.0.0.1", "localhost", "::1") or low.endswith(".localhost")
+
+
 def _is_loopback_or_lan_host(host: str | None) -> bool:
     if not host:
         return False
     low = host.lower().strip("[]")
-    if low in ("127.0.0.1", "localhost", "::1") or low.endswith(".local") or low.endswith(".lan"):
+    if _is_loopback_host(low) or low.endswith(".local") or low.endswith(".lan"):
         return True
     try:
         ip = ipaddress.ip_address(low)
@@ -60,6 +67,11 @@ def create_app(
     resolved_lan_token = (
         lan_token if lan_token is not None else os.getenv("LIFESCRIBE_LAN_TOKEN", "")
     ).strip()
+    allow_local_embed = os.getenv("LIFESCRIBE_ALLOW_LOCAL_EMBED", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -84,7 +96,7 @@ def create_app(
         if resolved_lan_token:
             if not testing and not _is_loopback_or_lan_host(host):
                 return JSONResponse({"detail": "Only loopback or private LAN hosts are permitted."}, status_code=403)
-        elif host not in ("127.0.0.1", "localhost", "::1") and not testing:
+        elif not _is_loopback_host(host) and not testing:
             return JSONResponse({"detail": "Local loopback access only."}, status_code=403)
 
         origin = request.headers.get("origin")
@@ -111,7 +123,16 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["X-Frame-Options"] = "DENY"
+        if allow_local_embed:
+            frame_ancestors = (
+                "frame-ancestors 'self' "
+                "http://localhost:* http://127.0.0.1:* "
+                "https://localhost:* https://127.0.0.1:* "
+                "http://*.localhost https://*.localhost"
+            )
+        else:
+            response.headers["X-Frame-Options"] = "DENY"
+            frame_ancestors = "frame-ancestors 'none'"
         response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
@@ -121,7 +142,7 @@ def create_app(
             "worker-src 'self' blob:; "
             "child-src 'self' blob:; "
             "connect-src 'self' data: blob: https://tiles.openfreemap.org https://server.arcgisonline.com https://*.tile.opentopomap.org; "
-            "frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+            f"{frame_ancestors}; object-src 'none'; base-uri 'none'"
         )
         return response
 

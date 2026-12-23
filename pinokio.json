@@ -1,0 +1,11 @@
+{
+  "title": "LifeScribe Atlas",
+  "description": "Local-first personal digital life atlas, metadata indexer, and analytics platform. Explore your history, travels, conversations, health, finance, and family tree — 100% locally.",
+  "icon": "icon.png",
+  "links": [
+    {
+      "title": "GitHub",
+      "value": "https://github.com/krynsky/LifeScribe-Atlas"
+    }
+  ]
+}

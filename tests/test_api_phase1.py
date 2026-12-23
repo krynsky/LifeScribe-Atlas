@@ -43,6 +43,29 @@ def test_security_boundary_blocks_missing_header_and_foreign_origin(tmp_path: Pa
         assert r_foreign.status_code == 403
 
 
+def test_pinokio_local_embed_and_localhost_subdomain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LIFESCRIBE_ALLOW_LOCAL_EMBED", "1")
+    app = create_app(data_dir=tmp_path / "data")
+    with TestClient(app) as client:
+        r_embed = client.get("/api/system/status")
+        assert r_embed.status_code == 200
+        assert "x-frame-options" not in r_embed.headers
+        csp = r_embed.headers["content-security-policy"]
+        assert "frame-ancestors 'self'" in csp
+        assert "http://localhost:*" in csp
+        assert "https://*.localhost" in csp
+
+        # *.localhost (RFC 6761 loopback subdomain, e.g. Pinokio HTTPS proxy) is permitted
+        r_sub = client.get("/api/system/status", headers={"Host": "8749.localhost"})
+        assert r_sub.status_code == 200
+
+        # Non-loopback host is still blocked when LAN token is unset
+        r_remote = client.get("/api/system/status", headers={"Host": "evil.example"})
+        assert r_remote.status_code == 403
+
+
 def test_full_phase1_api_workflow_and_storage_migration(
     synthetic_vault: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
