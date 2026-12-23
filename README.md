@@ -7,6 +7,17 @@
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#license)
 
+**Explore the life you've lived.**  
+Bring decades of your digital life together in one private, searchable, interactive experience.
+
+Rediscover forgotten conversations. Retrace your travels. Explore your family history. Understand your health and financial journey. Ask questions about your past and uncover connections you never knew existed.
+
+All powered by your own data, on your own computer.
+
+*Your history. Your data. Your discoveries.*
+
+---
+
 A local-first, single-person personal data archive and analytics platform. Indexes heterogeneous personal files, documents, service exports, and photo/video metadata + transcripts into a single structured SQLite repository — providing **automatic LLM-free visualizations, statistics, and hybrid search**, plus **optional AI chat and local MCP access** — without copying your original files or sending your data to the cloud.
 
 - 🔒 **Local-first & reference-in-place** — original files stay untouched where they live; your data stays on your machine
