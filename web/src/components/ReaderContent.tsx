@@ -1,15 +1,54 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Calendar, Folder, Mail, Paperclip } from 'lucide-react';
-import type { ItemDetail } from '../api/client';
+import {
+  AudioLines,
+  Calendar,
+  Camera,
+  ExternalLink,
+  FileText,
+  Folder,
+  Layers,
+  Mail,
+  MapPin,
+  Paperclip,
+  Play,
+  StickyNote,
+  User,
+} from 'lucide-react';
+import { formatBytes, formatDuration, type ItemDetail } from '../api/client';
+import { MarkdownRenderer } from './MarkdownRenderer';
+import { MiniMapPreview } from './MiniMapPreview';
 import {
   formatReadableDate,
   formatShortDate,
+  getContentTypeBadge,
   parseChatMessages,
   parseEmailContent,
   type ParsedChatMessage,
 } from '../lib/readerParser';
 
 export type ChatViewMode = 'slack' | 'irc' | 'raw';
+
+const PHOTO_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff', '.heic', '.gif', '.bmp']);
+
+function formatTimestampSec(sec: number): string {
+  const total = Math.max(0, Math.floor(sec));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const rem = total % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+function looksLikeMarkdown(item: ItemDetail, text: string): boolean {
+  const ext = (item.extension || '').toLowerCase();
+  if (ext === '.md' || ext === '.markdown' || ext === '.mdx') return true;
+  if (item.content_type === 'note' || item.content_type === 'blog_post' || item.content_type === 'document') {
+    if (/^#{1,4}\s+\S/m.test(text) || /```[\s\S]*?```/.test(text)) return true;
+  }
+  return false;
+}
 
 interface Props {
   item: ItemDetail;
@@ -20,6 +59,8 @@ interface Props {
   dateFrom?: string;
   dateTo?: string;
   onAliasClick?: (handle: string) => void;
+  onPersonClick?: (personId: string, personName: string) => void;
+  onOpenItem?: (itemId: string) => void;
 }
 
 const SPEAKER_PALETTES = [
@@ -194,17 +235,29 @@ export function ReaderContent({
   dateFrom,
   dateTo,
   onAliasClick,
+  onPersonClick,
+  onOpenItem,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [showFullThread, setShowFullThread] = useState(false);
+  const [showInlineMap, setShowInlineMap] = useState(false);
+  const [jumpYear, setJumpYear] = useState<string>('');
+  const [imgFallback, setImgFallback] = useState(false);
 
-  // Reset full-thread override when switching items or changing the active date filter
+  // Reset per-item local overrides when switching items or changing the active date filter
   useEffect(() => {
     setShowFullThread(false);
+    setShowInlineMap(false);
+    setJumpYear('');
+    setImgFallback(false);
   }, [item.id, dateFrom, dateTo]);
 
   const isChatType = item.content_type === 'chat_log' || item.content_type === 'sms_log';
   const isEmailType = item.content_type === 'email';
+  const isPhotoItem =
+    item.content_type === 'photo' || PHOTO_EXTS.has((item.extension || '').toLowerCase());
+  const isVideoItem = item.content_type === 'video';
   const hasPlayableAudio =
     !item.parent_item_id &&
     item.availability === 'available' &&
@@ -213,6 +266,23 @@ export function ReaderContent({
     typeof item.metadata?.paired_audio_file === 'string'
       ? item.metadata.paired_audio_file
       : item.title;
+
+  const firstGeoLoc = useMemo(
+    () => item.locations?.find((l) => l.latitude != null && l.longitude != null) || null,
+    [item.locations],
+  );
+  const primaryPlaceLabel = useMemo(() => {
+    const loc = firstGeoLoc || item.locations?.[0];
+    if (!loc) return '';
+    return [loc.place_label, loc.city, loc.region, loc.country].filter(Boolean).join(', ');
+  }, [firstGeoLoc, item.locations]);
+
+  const seekAudio = (sec: number) => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.currentTime = Math.max(0, sec);
+    void el.play().catch(() => {});
+  };
 
   const parsedChat = useMemo(() => (isChatType ? parseChatMessages(item) : null), [item, isChatType]);
   const parsedEmail = useMemo(() => (isEmailType ? parseEmailContent(item) : null), [item, isEmailType]);
@@ -273,13 +343,208 @@ export function ReaderContent({
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const renderNotesAndContext = () => (
+    <>
+      {item.user_notes && item.user_notes.trim() && (
+        <div className="mx-auto mb-4 max-w-3xl rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-950 shadow-2xs">
+          <div className="mb-1 flex items-center gap-1.5 font-semibold text-amber-900">
+            <StickyNote className="h-3.5 w-3.5 text-amber-700" />
+            Personal Note
+          </div>
+          <p className="whitespace-pre-line leading-relaxed text-amber-950/90">{item.user_notes}</p>
+        </div>
+      )}
+      {firstGeoLoc && (
+        <div className="mx-auto mb-4 max-w-3xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs shadow-2xs">
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-stone-700">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+              <span className="truncate font-medium">{primaryPlaceLabel || `${firstGeoLoc.latitude?.toFixed(4)}, ${firstGeoLoc.longitude?.toFixed(4)}`}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowInlineMap((v) => !v)}
+              className="shrink-0 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-medium text-sky-800 hover:bg-sky-100"
+            >
+              {showInlineMap ? 'Hide Mini-Map' : 'Show Mini-Map'}
+            </button>
+          </div>
+          {showInlineMap && firstGeoLoc.latitude != null && firstGeoLoc.longitude != null && (
+            <div className="mt-2 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-2xs">
+              <MiniMapPreview
+                latitude={firstGeoLoc.latitude}
+                longitude={firstGeoLoc.longitude}
+                label={primaryPlaceLabel}
+                heightClass="h-48"
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const renderChildrenSection = () => {
+    if (!item.children || item.children.length === 0) return null;
+    return (
+      <section className="mx-auto mt-5 max-w-3xl rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs">
+        <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+          <Layers className="h-3.5 w-3.5 text-violet-600" />
+          Contained Items ({item.children.length.toLocaleString()})
+        </div>
+        <div className="max-h-72 divide-y divide-stone-100 overflow-y-auto">
+          {item.children.map((ch) => {
+            const b = getContentTypeBadge(ch.content_type);
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => onOpenItem?.(ch.id)}
+                className="flex w-full items-center justify-between gap-2 py-2 text-left text-xs transition hover:bg-stone-50"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${b.className}`}>
+                    {b.label}
+                  </span>
+                  <span className="truncate font-medium text-stone-800">{ch.title}</span>
+                </span>
+                <span className="shrink-0 font-mono text-[11px] text-stone-400">
+                  {ch.primary_date ? formatShortDate(ch.primary_date) : 'Undated'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
+  // FULL-WIDTH PHOTO / VIDEO LIGHTBOX VIEW
+  if ((isPhotoItem || isVideoItem) && viewMode !== 'raw') {
+    const meta = item.metadata || {};
+    const camera = [meta.camera_make, meta.camera_model].filter((v) => typeof v === 'string' && v.trim()).join(' ');
+    const dims =
+      meta.width && meta.height ? `${String(meta.width)} × ${String(meta.height)}` : '';
+    const isAvailable = item.availability === 'available' && !item.parent_item_id;
+    const origUrl = `/api/items/${item.id}/original`;
+    const thumbUrl = `/api/items/${item.id}/thumbnail`;
+
+    return (
+      <div ref={containerRef} className="mx-auto max-w-4xl space-y-4">
+        {renderNotesAndContext()}
+        <div className="overflow-hidden rounded-2xl border border-stone-200 bg-stone-950 shadow-sm">
+          {isAvailable ? (
+            isVideoItem ? (
+              <video
+                key={item.id}
+                controls
+                preload="metadata"
+                src={origUrl}
+                className="mx-auto max-h-[68vh] w-full object-contain"
+              />
+            ) : (
+              <div className="relative flex items-center justify-center bg-stone-950/95 p-2">
+                <img
+                  key={item.id}
+                  src={imgFallback ? thumbUrl : origUrl}
+                  onError={() => {
+                    if (!imgFallback) setImgFallback(true);
+                  }}
+                  alt={item.title}
+                  className="max-h-[68vh] w-auto max-w-full rounded-lg object-contain"
+                />
+              </div>
+            )
+          ) : (
+            <div className="flex h-64 flex-col items-center justify-center gap-2 text-xs text-stone-400">
+              <Camera className="h-8 w-8 opacity-50" />
+              <span>Original media file is {item.availability}.</span>
+            </div>
+          )}
+
+          {/* Media Metadata Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800 bg-stone-900 px-4 py-2.5 text-[11px] text-stone-300">
+            <div className="flex flex-wrap items-center gap-3">
+              {camera && (
+                <span className="inline-flex items-center gap-1">
+                  <Camera className="h-3 w-3 text-amber-400" />
+                  {camera}
+                </span>
+              )}
+              {dims && <span className="font-mono">{dims}</span>}
+              {item.duration_seconds != null && <span>{formatDuration(item.duration_seconds)}</span>}
+              {item.file_size > 0 && <span>{formatBytes(item.file_size)}</span>}
+              {primaryPlaceLabel && (
+                <span className="inline-flex items-center gap-1 text-sky-300">
+                  <MapPin className="h-3 w-3" />
+                  {primaryPlaceLabel}
+                </span>
+              )}
+            </div>
+            {isAvailable && (
+              <a
+                href={origUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-200 hover:bg-stone-700"
+              >
+                <ExternalLink className="h-3 w-3" />
+                Open Original
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Linked People (Face tags & mentions) */}
+        {item.people && item.people.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-xs shadow-2xs">
+            <span className="mr-1 font-medium text-stone-500">People in this item:</span>
+            {item.people.map((p) => (
+              <button
+                key={p.person_id}
+                type="button"
+                onClick={() => onPersonClick?.(p.person_id, p.display_name)}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-100"
+              >
+                <User className="h-3 w-3 text-amber-600" />
+                {p.display_name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Extracted OCR or Transcript Chunks */}
+        {item.chunks && item.chunks.length > 0 && (
+          <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-2xs">
+            <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+              <FileText className="h-3.5 w-3.5 text-teal-700" />
+              Extracted Text / OCR ({item.word_count.toLocaleString()} words)
+            </div>
+            <div className="space-y-3 text-sm leading-relaxed text-stone-800">
+              {item.chunks.map((ch) => (
+                <div key={ch.id} className="whitespace-pre-line break-words">
+                  <HighlightedText text={ch.text} query={highlightQuery} onAliasClick={onAliasClick} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
   if (!item.chunks || item.chunks.length === 0) {
     return (
-      <div className="mx-auto max-w-2xl space-y-4">
+      <div className="mx-auto max-w-3xl space-y-4">
+        {renderNotesAndContext()}
         {hasPlayableAudio && (
           <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4">
-            <div className="mb-2 text-xs font-semibold text-teal-900">Audio Recording — {audioLabel}</div>
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-teal-900">
+              <AudioLines className="h-3.5 w-3.5 text-teal-700" />
+              Audio Recording — {audioLabel}
+            </div>
             <audio
+              ref={audioRef}
               key={item.id}
               controls
               preload="metadata"
@@ -294,6 +559,7 @@ export function ReaderContent({
             Open <strong>Details</strong> in the top right to view file metadata, tags, or run OCR / transcription.
           </p>
         </div>
+        {renderChildrenSection()}
       </div>
     );
   }
@@ -302,6 +568,7 @@ export function ReaderContent({
   if (viewMode === 'raw') {
     return (
       <div ref={containerRef} className="mx-auto max-w-3xl space-y-3">
+        {renderNotesAndContext()}
         <div className="flex items-center justify-between text-xs text-stone-500">
           <span>Raw Indexed Chunks &amp; Transcripts ({item.chunks.length})</span>
           <span className="font-mono text-[11px]">{item.word_count.toLocaleString()} words</span>
@@ -317,6 +584,7 @@ export function ReaderContent({
             </pre>
           </div>
         ))}
+        {renderChildrenSection()}
       </div>
     );
   }
@@ -328,9 +596,13 @@ export function ReaderContent({
     const visibleDates = isDateFiltered
       ? Array.from(new Set(visibleMessages.map((m) => m.date).filter((d): d is string => Boolean(d))))
       : parsedChat.dates;
+    const dateYears = Array.from(new Set(visibleDates.map((d) => d.slice(0, 4))));
+    const activeJumpYear = jumpYear || dateYears[0] || '';
+    const datesForYear = visibleDates.filter((d) => !activeJumpYear || d.startsWith(activeJumpYear));
 
     return (
       <div ref={containerRef} className="space-y-5">
+        {renderNotesAndContext()}
         {/* Date-filter banner for multi-day chat/SMS threads */}
         {chatDateSlice?.isSubset && (
           <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-2.5 text-xs shadow-2xs">
@@ -359,25 +631,80 @@ export function ReaderContent({
           </div>
         )}
 
-        {/* Jump to date bar when visible messages span multiple dates */}
+        {/* Jump to date bar: pill list for <=15 dates, compact Year->Date scrubber for longer threads */}
         {visibleDates.length > 1 && (
           <div className="mx-auto w-full max-w-3xl rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 shadow-2xs">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="mr-1 inline-flex shrink-0 items-center gap-1 font-medium text-stone-500">
-                <Calendar className="h-3.5 w-3.5 text-teal-700" />
-                Jump to date:
-              </span>
-              {visibleDates.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => scrollToDate(d)}
-                  className="shrink-0 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 font-mono text-[11px] text-stone-700 transition hover:border-teal-400 hover:bg-teal-50 hover:text-teal-900"
+            {visibleDates.length <= 15 ? (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="mr-1 inline-flex shrink-0 items-center gap-1 font-medium text-stone-500">
+                  <Calendar className="h-3.5 w-3.5 text-teal-700" />
+                  Jump to date:
+                </span>
+                {visibleDates.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => scrollToDate(d)}
+                    className="shrink-0 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 font-mono text-[11px] text-stone-700 transition hover:border-teal-400 hover:bg-teal-50 hover:text-teal-900"
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex shrink-0 items-center gap-1 font-medium text-stone-500">
+                  <Calendar className="h-3.5 w-3.5 text-teal-700" />
+                  Jump ({visibleDates.length} dates):
+                </span>
+                {dateYears.length > 1 && (
+                  <select
+                    value={activeJumpYear}
+                    onChange={(e) => {
+                      const yr = e.target.value;
+                      setJumpYear(yr);
+                      const first = visibleDates.find((d) => d.startsWith(yr));
+                      if (first) scrollToDate(first);
+                    }}
+                    aria-label="Jump to year"
+                    className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-xs font-medium text-stone-800"
+                  >
+                    {dateYears.map((yr) => (
+                      <option key={yr} value={yr}>{yr}</option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value) scrollToDate(e.target.value);
+                  }}
+                  aria-label="Jump to date"
+                  className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 font-mono text-xs text-stone-800"
                 >
-                  {d}
-                </button>
-              ))}
-            </div>
+                  <option value="">Select date ({datesForYear.length})…</option>
+                  {datesForYear.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+                <div className="ml-auto flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => scrollToDate(visibleDates[0])}
+                    className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] text-stone-600 hover:bg-stone-100"
+                  >
+                    First ({visibleDates[0]})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollToDate(visibleDates[visibleDates.length - 1])}
+                    className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] text-stone-600 hover:bg-stone-100"
+                  >
+                    Latest ({visibleDates[visibleDates.length - 1]})
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -406,6 +733,7 @@ export function ReaderContent({
   if (isEmailType && parsedEmail) {
     return (
       <div ref={containerRef} className="mx-auto max-w-3xl">
+        {renderNotesAndContext()}
         <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xs">
           <div className="space-y-2 border-b border-stone-200 bg-stone-50/70 px-6 py-4">
             <h2 className="text-lg font-bold tracking-tight text-stone-900">
@@ -472,12 +800,14 @@ export function ReaderContent({
     );
   }
 
-  // ARTICLE / BLOG POST / NOTE / DOCUMENT / SOCIAL POST VIEW
+  // ARTICLE / BLOG POST / NOTE / DOCUMENT / SOCIAL POST / AUDIO TRANSCRIPT VIEW
   const linkedMediaUris: string[] = Array.isArray(item.metadata?.media_uris)
     ? (item.metadata.media_uris as unknown[]).filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
     : [];
 
+  const hasTimedChunks = item.chunks.some((c) => c.start_time_sec != null);
   const fullText = item.chunks.map((c) => c.text).join('\n\n');
+  const useMarkdown = !hasTimedChunks && linkedMediaUris.length === 0 && looksLikeMarkdown(item, fullText);
   const rawParagraphs = fullText
     .split(/\n{2,}/)
     .map((p) => p.trim())
@@ -500,10 +830,15 @@ export function ReaderContent({
 
   return (
     <div ref={containerRef} className="mx-auto max-w-3xl space-y-4">
+      {renderNotesAndContext()}
       {hasPlayableAudio && (
         <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4 shadow-2xs">
-          <div className="mb-2 text-xs font-semibold text-teal-900">Audio Recording — {audioLabel}</div>
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-teal-900">
+            <AudioLines className="h-3.5 w-3.5 text-teal-700" />
+            Audio Recording — {audioLabel}
+          </div>
           <audio
+            ref={audioRef}
             key={item.id}
             controls
             preload="metadata"
@@ -566,16 +901,43 @@ export function ReaderContent({
           </div>
         )}
 
-        {paragraphs.length > 0 && (
-          <div className="space-y-4 text-[15px] leading-7 text-stone-800">
-            {paragraphs.map((p, idx) => (
-              <p key={idx} className="whitespace-pre-line break-words">
-                <HighlightedText text={p} query={highlightQuery} onAliasClick={onAliasClick} />
-              </p>
+        {hasTimedChunks ? (
+          <div className="space-y-3 text-[14.5px] leading-relaxed text-stone-800">
+            {item.chunks.map((ch) => (
+              <div key={ch.id} className="flex items-start gap-3 rounded-xl px-2 py-1.5 hover:bg-stone-50">
+                {ch.start_time_sec != null && (
+                  <button
+                    type="button"
+                    onClick={() => seekAudio(ch.start_time_sec!)}
+                    disabled={!hasPlayableAudio}
+                    title={hasPlayableAudio ? 'Jump audio to this timestamp' : ch.locator}
+                    className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-teal-800 transition hover:bg-teal-100 disabled:cursor-default disabled:opacity-70"
+                  >
+                    {hasPlayableAudio && <Play className="h-2.5 w-2.5 fill-current" />}
+                    {formatTimestampSec(ch.start_time_sec)}
+                  </button>
+                )}
+                <p className="min-w-0 flex-1 whitespace-pre-line break-words">
+                  <HighlightedText text={ch.text} query={highlightQuery} onAliasClick={onAliasClick} />
+                </p>
+              </div>
             ))}
           </div>
+        ) : useMarkdown ? (
+          <MarkdownRenderer content={fullText} highlightQuery={highlightQuery} />
+        ) : (
+          paragraphs.length > 0 && (
+            <div className="space-y-4 text-[15px] leading-7 text-stone-800">
+              {paragraphs.map((p, idx) => (
+                <p key={idx} className="whitespace-pre-line break-words">
+                  <HighlightedText text={p} query={highlightQuery} onAliasClick={onAliasClick} />
+                </p>
+              ))}
+            </div>
+          )
         )}
       </article>
+      {renderChildrenSection()}
     </div>
   );
 }

@@ -61,6 +61,7 @@ export function SettingsPage() {
 
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const { data: storageData } = useQuery({ queryKey: ['storage'], queryFn: api.getStorage });
+  const { data: systemStatus } = useQuery({ queryKey: ['system-status'], queryFn: api.getSystemStatus });
 
   // Storage & preferences state
   const [switchDir, setSwitchDir] = useState('');
@@ -357,7 +358,17 @@ export function SettingsPage() {
       {/* Header + Clean Section Tabs */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-stone-900">Settings & Configuration</h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl font-semibold tracking-tight text-stone-900">Settings & Configuration</h1>
+            {systemStatus?.version && (
+              <span
+                className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 font-mono text-xs font-semibold text-teal-800"
+                title="Installed LifeScribe Atlas application version"
+              >
+                v{systemStatus.version}
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-sm text-stone-600">
             Manage storage location, extraction preferences, Life Domains, and tag vocabulary.
           </p>

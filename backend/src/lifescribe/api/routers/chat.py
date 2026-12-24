@@ -63,6 +63,10 @@ class ChatSendRequest(BaseModel):
     model: str | None = Field(default=None, max_length=200)
 
 
+class ChatSessionRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
 class AITriageGenerateRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=40)
 
@@ -148,6 +152,10 @@ def get_mcp_info(request: Request) -> dict[str, Any]:
             "filter_timeline_and_places",
             "get_archive_stats",
             "get_item_details",
+            "query_finance",
+            "query_personal_health",
+            "query_family_history",
+            "lookup_person",
             "get_archive_profile",
         ],
         "command": py_exe,
@@ -174,6 +182,19 @@ def get_chat_session(request: Request, session_id: str) -> dict[str, Any]:
     if not session:
         raise HTTPException(status_code=404, detail="Chat session not found.")
     return session
+
+
+@router.patch("/chat/sessions/{session_id}")
+def rename_chat_session(
+    request: Request, session_id: str, body: ChatSessionRenameRequest
+) -> dict[str, Any]:
+    try:
+        updated = request.app.state.runtime.chat_repo.rename_session(session_id, body.title)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
+    return updated
 
 
 @router.delete("/chat/sessions/{session_id}")

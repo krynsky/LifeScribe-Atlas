@@ -290,6 +290,10 @@ def test_chat_tool_calling_fallback_rag_citations_ai_triage_and_mcp(
             "get_archive_stats",
             "get_item_details",
             "get_archive_profile",
+            "lookup_person",
+            "query_family_history",
+            "query_finance",
+            "query_personal_health",
         }
         assert Path(mcp_info["args"][0]).is_file(), f"run.py missing at {mcp_info['args'][0]}"
 
@@ -304,6 +308,10 @@ def test_chat_tool_calling_fallback_rag_citations_ai_triage_and_mcp(
                 "get_archive_stats",
                 "get_item_details",
                 "get_archive_profile",
+                "lookup_person",
+                "query_family_history",
+                "query_finance",
+                "query_personal_health",
             }
             res_search = await mcp_server.call_tool("search_archive", {"query": "croissants"})
             payload_text = str(res_search)

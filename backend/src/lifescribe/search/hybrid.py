@@ -99,11 +99,13 @@ class HybridSearchEngine:
         *,
         domain: str | None = None,
         content_type: str | None = None,
+        source_platform: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
         country: str | None = None,
         city: str | None = None,
         tag: str | None = None,
+        person_id: str | None = None,
         privacy_label: str | None = None,
         limit: int = 12,
         max_per_item: int = MAX_CHUNKS_PER_ITEM,
@@ -119,6 +121,9 @@ class HybridSearchEngine:
         if content_type:
             where_clauses.append("i.content_type = ?")
             params.append(content_type)
+        if source_platform:
+            where_clauses.append("i.source_platform = ?")
+            params.append(source_platform)
         if privacy_label:
             where_clauses.append("i.privacy_label = ?")
             params.append(privacy_label)
@@ -150,9 +155,14 @@ class HybridSearchEngine:
             params.append(city)
         if tag:
             where_clauses.append(
-                "EXISTS (SELECT 1 FROM item_tags t WHERE t.item_id = i.id AND t.normalized_value = ?)"
+                "i.id IN (SELECT DISTINCT t.item_id FROM item_tags t WHERE t.normalized_value = ?)"
             )
             params.append(normalize_tag(tag))
+        if person_id:
+            where_clauses.append(
+                "i.id IN (SELECT DISTINCT ip.item_id FROM item_people ip WHERE ip.person_id = ?)"
+            )
+            params.append(person_id)
 
         where_sql = (" AND " + " AND ".join(where_clauses)) if where_clauses else ""
         candidate_k = max(limit * 5, 40)

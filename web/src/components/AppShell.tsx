@@ -3,10 +3,10 @@ import { NavLink } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
+  BookMarked,
   BookOpen,
   Bot,
   ClipboardCheck,
-  Compass,
   FolderOpen,
   FolderSync,
   GitFork,
@@ -30,7 +30,7 @@ import { LocalBrowserModal } from './LocalBrowserModal';
 import { ProfileOnboardingBanner } from './ProfileOnboardingBanner';
 
 const INSIGHTS_NAV = [
-  { to: '/overview', label: 'Overview', icon: LayoutDashboard },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/timeline', label: 'Timeline', icon: BarChart3 },
   { to: '/map', label: 'Map', icon: Globe2 },
   { to: '/domains', label: 'Domains', icon: PieChart },
@@ -48,6 +48,7 @@ const WORKSPACE_NAV = [
   { to: '/rules', label: 'Rules', icon: SlidersHorizontal },
   { to: '/audit', label: 'Data Audit', icon: ClipboardCheck },
   { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/guide', label: 'User Guide', icon: BookMarked },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -105,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (lanLocked) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f7f6f2] p-6 text-stone-900">
+      <div className="flex min-h-screen items-center justify-center bg-[#f6f8ff] p-6 text-stone-900">
         <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white">
@@ -151,17 +152,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   const effectiveSetupDir = setupDir || status?.storage.suggested_default || '';
 
   return (
-    <div className="flex min-h-screen bg-[#f7f6f2] text-stone-900">
+    <div className="flex min-h-screen bg-[#f6f8ff] text-stone-900">
       {/* Mobile header */}
-      <div className="fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between border-b border-stone-200 bg-white px-4 lg:hidden">
-        <div className="flex items-center gap-2 font-semibold text-stone-900">
-          <Compass className="h-5 w-5 text-teal-700" />
+      <div className="atlas-brand fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between border-b border-white/10 px-4 lg:hidden">
+        <div className="flex items-center gap-2.5 font-semibold text-white">
+          <img
+            src="/logo-icon.png"
+            alt="LifeScribe Atlas"
+            className="h-7 w-7 shrink-0 rounded-lg shadow-2xs"
+          />
           <span>LifeScribe Atlas</span>
         </div>
         <button
           type="button"
           onClick={() => setMobileOpen(!mobileOpen)}
-          className="rounded-lg p-2 text-stone-600 hover:bg-stone-100"
+          className="rounded-lg p-2 text-white hover:bg-white/15"
           aria-label="Toggle navigation"
         >
           {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -178,20 +183,22 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col border-r border-stone-200 bg-white transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-60 shrink-0 flex-col border-r border-stone-200 bg-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex items-center gap-3 border-b border-stone-200 px-5 py-4">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs">
-            <Compass className="h-5 w-5" />
-          </div>
+        <div className="atlas-brand flex items-center gap-3 border-b border-white/10 px-5 py-4">
+          <img
+            src="/logo-icon.png"
+            alt="LifeScribe Atlas"
+            className="h-9 w-9 shrink-0 rounded-xl shadow-xs"
+          />
           <div className="min-w-0">
-            <div className="text-lg font-bold tracking-tight text-stone-900 leading-tight">
+            <div className="text-lg font-bold tracking-tight text-white leading-tight">
               LifeScribe Atlas
             </div>
             {profile?.is_configured && (
-              <div className="truncate text-[11px] font-medium text-teal-700">
+              <div className="truncate text-[11px] font-medium text-teal-100">
                 {profile.display_name}
               </div>
             )}
@@ -200,7 +207,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3">
           <div>
-            <div className="px-3.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+            <div className="px-3.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
               Insights
             </div>
             <div className="space-y-1">
@@ -212,7 +219,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className={({ isActive }) =>
                     `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-medium transition-colors ${
                       isActive
-                        ? 'bg-teal-50 text-teal-900 ring-1 ring-teal-200/80 font-semibold'
+                        ? 'bg-linear-to-r from-teal-100 to-teal-50 text-teal-900 ring-1 ring-teal-200/80 font-semibold'
                         : 'text-stone-700 hover:bg-stone-100/80 hover:text-stone-900'
                     }`
                   }
@@ -225,7 +232,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div>
-            <div className="px-3.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+            <div className="px-3.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
               Workspace
             </div>
             <div className="space-y-1">
@@ -237,7 +244,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className={({ isActive }) =>
                     `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-medium transition-colors ${
                       isActive
-                        ? 'bg-teal-50 text-teal-900 ring-1 ring-teal-200/80 font-semibold'
+                        ? 'bg-linear-to-r from-teal-100 to-teal-50 text-teal-900 ring-1 ring-teal-200/80 font-semibold'
                         : 'text-stone-700 hover:bg-stone-100/80 hover:text-stone-900'
                     }`
                   }

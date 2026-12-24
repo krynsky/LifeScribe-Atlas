@@ -120,6 +120,20 @@ class ChatRepository:
             "created_at": now,
         }
 
+    def rename_session(self, session_id: str, title: str) -> dict[str, Any] | None:
+        clean_title = (title or "").strip()[:80]
+        if not clean_title:
+            raise ValueError("Title cannot be empty.")
+        now = utc_now_iso()
+        with self.db.write() as conn:
+            cur = conn.execute(
+                "UPDATE chat_sessions SET title = ?, updated_at = ? WHERE id = ?",
+                (clean_title, now, session_id),
+            )
+            if cur.rowcount == 0:
+                return None
+        return self.get_session(session_id)
+
     def delete_session(self, session_id: str) -> bool:
         with self.db.write() as conn:
             cur = conn.execute("DELETE FROM chat_sessions WHERE id = ?", (session_id,))

@@ -39,8 +39,15 @@ def finance_investing(
     request: Request,
     q: str = Query(default=""),
     kind: str = Query(default="all"),
+    account: str = Query(default=""),
+    year: int | None = Query(default=None),
 ):
-    return request.app.state.runtime.finance.get_investing(q=q, kind=kind)
+    return request.app.state.runtime.finance.get_investing(
+        q=q,
+        kind=kind,
+        account=account,
+        year=year,
+    )
 
 
 @router.get("/ledger")
@@ -52,8 +59,11 @@ def finance_ledger(
     account_name: str = Query(default=""),
     category: str = Query(default=""),
     year: int | None = Query(default=None),
+    date_from: str = Query(default=""),
+    date_to: str = Query(default=""),
     q: str = Query(default=""),
     hide_transfers: bool = Query(default=True),
+    sort: str = Query(default="date_desc"),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ):
@@ -64,8 +74,11 @@ def finance_ledger(
         account_name=account_name,
         category=category,
         year=year,
+        date_from=date_from,
+        date_to=date_to,
         q=q,
         hide_transfers=hide_transfers,
+        sort=sort,
         limit=limit,
         offset=offset,
     )

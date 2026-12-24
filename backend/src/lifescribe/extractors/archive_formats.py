@@ -528,9 +528,19 @@ class MintCsvFinanceExtractor(BaseExtractor):
             if iso_date and amt_val is not None:
                 acct_type = _infer_account_type(acct)
                 cat_low = cat.lower()
-                is_inv = acct_type in ("Brokerage", "Retirement") or (
-                    acct_type not in ("Credit", "Savings", "Liability")
-                    and any(k in cat_low for k in ("buy", "sell", "investments"))
+                desc_low = (desc or orig_desc).lower()
+                is_mint_etf_in_cash = (
+                    acct.lower() == "cash"
+                    and cat_low == "financial"
+                    and any(k in desc_low for k in ("etf", "index fund", "vanguard", "ishares", "schwab"))
+                )
+                is_inv = (
+                    acct_type in ("Brokerage", "Retirement")
+                    or is_mint_etf_in_cash
+                    or (
+                        acct_type not in ("Credit", "Savings", "Liability")
+                        and any(k in cat_low for k in ("buy", "sell", "investments"))
+                    )
                 )
                 sec_name = _clean_security_name(desc or orig_desc) if is_inv else ""
                 fin_txs.append(

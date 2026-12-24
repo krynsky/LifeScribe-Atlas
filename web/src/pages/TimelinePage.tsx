@@ -1,18 +1,43 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Activity,
   BarChart3,
+  BookOpen,
+  Bot,
+  Cake,
   Calendar,
   Camera,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Dumbbell,
+  FileHeart,
   FileText,
+  Flame,
+  Flower2,
+  Footprints,
+  GitFork,
+  Heart,
+  HeartPulse,
   Info,
+  Landmark,
+  Layers,
   ListOrdered,
   Mail,
   Map as MapIcon,
   MapPin,
+  MessageSquare,
+  Moon,
   Navigation,
+  Phone,
+  Sparkles,
+  Tag,
+  User,
   Video,
+  Voicemail,
 } from 'lucide-react';
 import {
   Area,
@@ -28,8 +53,10 @@ import {
 } from 'recharts';
 import {
   api,
+  buildExplorerUrl,
   formatDuration,
   type AnalyticsFilterParams,
+  type TimelineDaySummary,
   type TimelineFeedEntry,
 } from '../api/client';
 import { AnalyticsFilterBar } from '../components/AnalyticsFilterBar';
@@ -37,7 +64,15 @@ import { CalendarDatePicker } from '../components/CalendarDatePicker';
 import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../components/FilteredItemsDrawer';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { MiniMapPreview } from '../components/MiniMapPreview';
-import { formatContentType, formatSourcePlatform } from '../lib/labels';
+import { TimelineOnThisDayView } from '../components/TimelineOnThisDayView';
+import { TimelineYearHeatmap } from '../components/TimelineYearHeatmap';
+import { TimelineYearReviewPanel } from '../components/TimelineYearReviewPanel';
+import {
+  computeAgeAtDate,
+  formatContentType,
+  formatLocationKind,
+  formatSourcePlatform,
+} from '../lib/labels';
 import {
   formatActivityLabel,
   formatDistanceMeters,
@@ -48,16 +83,105 @@ import {
 } from '../lib/mapLayers';
 
 const SERIES_META = [
-  { key: 'documents', label: 'Documents & Office', color: '#0f766e' },
+  { key: 'documents', label: 'Documents & Office', color: '#4054b2' },
   { key: 'blog_posts', label: 'Blog Posts, Bookmarks & Social', color: '#7c3aed' },
   { key: 'communications', label: 'Emails, Chats & SMS', color: '#0284c7' },
   { key: 'transcripts', label: 'Transcripts', color: '#ea580c' },
   { key: 'photos_videos', label: 'Photos, Videos & Timeline', color: '#d97706' },
-  { key: 'other', label: 'Other', color: '#78716c' },
+  { key: 'other', label: 'Other', color: '#626f91' },
 ] as const;
 
-type ViewMode = 'feed' | 'overview';
+const COMM_CONTENT_TYPES = new Set(['email', 'chat_log', 'sms_log', 'call_log', 'voicemail']);
+const READABLE_CONTENT_TYPES = new Set([
+  'email',
+  'chat_log',
+  'sms_log',
+  'call_log',
+  'voicemail',
+  'blog_post',
+  'note',
+  'social_post',
+  'document',
+  'transcript',
+  'web_archive',
+]);
+
+type ViewMode = 'feed' | 'on_this_day' | 'overview';
 type FeedRangeMode = 'day' | 'range';
+
+function getTodayMmDd(): string {
+  const now = new Date();
+  return `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function lastDayOfMonth(year: number, month1Based: number): string {
+  const d = new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
+  return `${year}-${String(month1Based).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function formatCompactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 10_000) return `${Math.round(n / 1_000)}k`;
+  return n.toLocaleString();
+}
+
+type GroupedStreamBlock =
+  | { kind: 'entry'; entry: TimelineFeedEntry; index: number }
+  | { kind: 'photo_strip'; entries: TimelineFeedEntry[]; startIndex: number }
+  | { kind: 'finance_group'; entries: TimelineFeedEntry[]; startIndex: number };
+
+function groupStreamBlocks(entries: TimelineFeedEntry[]): GroupedStreamBlock[] {
+  const blocks: GroupedStreamBlock[] = [];
+  let i = 0;
+  while (i < entries.length) {
+    const cur = entries[i];
+    if (cur.entry_type === 'finance_transaction') {
+      let j = i + 1;
+      while (j < entries.length && entries[j].entry_type === 'finance_transaction') {
+        j++;
+      }
+      blocks.push({ kind: 'finance_group', entries: entries.slice(i, j), startIndex: i });
+      i = j;
+      continue;
+    }
+    const isStandalonePhoto =
+      cur.entry_type === 'item' && cur.content_type === 'photo' && cur.has_thumbnail;
+    if (isStandalonePhoto) {
+      let j = i + 1;
+      while (
+        j < entries.length &&
+        entries[j].entry_type === 'item' &&
+        entries[j].content_type === 'photo' &&
+        entries[j].has_thumbnail
+      ) {
+        j++;
+      }
+      if (j - i >= 3) {
+        blocks.push({ kind: 'photo_strip', entries: entries.slice(i, j), startIndex: i });
+        i = j;
+        continue;
+      }
+    }
+    blocks.push({ kind: 'entry', entry: cur, index: i });
+    i++;
+  }
+  return blocks;
+}
+
+function formatUsdSigned(amount: number): string {
+  const abs = Math.abs(amount).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return amount < 0 ? `-$${abs}` : `+$${abs}`;
+}
+
+function formatClinicalTypeLabel(raw?: string): string {
+  if (!raw) return 'Clinical';
+  return raw
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 function formatFriendlyDayHeader(isoDay: string): string {
   const parts = isoDay.split('-').map(Number);
@@ -72,6 +196,17 @@ function formatFriendlyDayHeader(isoDay: string): string {
   });
 }
 
+function formatSleepMinutes(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = Math.round(mins % 60);
+  if (h <= 0) return `${m}m`;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function formatUsdCompact(amount: number): string {
+  return `$${Math.round(amount).toLocaleString('en-US')}`;
+}
+
 export function TimelinePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -79,14 +214,36 @@ export function TimelinePage() {
   const initialDate = searchParams.get('date') || '';
   const initialFrom = searchParams.get('date_from') || '';
   const initialTo = searchParams.get('date_to') || '';
-  const initialView = (searchParams.get('view') as ViewMode | null) || (initialDate || initialFrom ? 'feed' : 'feed');
+  const initialView = (searchParams.get('view') as ViewMode | null) || 'feed';
+  const initialPersonId = searchParams.get('person_id') || undefined;
+  const initialConceptId = searchParams.get('concept_id') || undefined;
 
   const [viewMode, setViewMode] = useState<ViewMode>(initialView);
-  const [filters, setFilters] = useState<AnalyticsFilterParams>({});
+  const [filters, setFilters] = useState<AnalyticsFilterParams>(() => ({
+    ...(initialPersonId ? { person_id: initialPersonId } : {}),
+    ...(initialConceptId ? { concept_id: initialConceptId } : {}),
+  }));
+
+  // Toggleable feed layers
+  const [includeItems, setIncludeItems] = useState<boolean>(true);
+  const [includeLocations, setIncludeLocations] = useState<boolean>(true);
+  const [includeHealth, setIncludeHealth] = useState<boolean>(true);
+  const [includeFinance, setIncludeFinance] = useState<boolean>(false);
+  const [includeFamily, setIncludeFamily] = useState<boolean>(true);
+  const [expandedFinanceGroups, setExpandedFinanceGroups] = useState<Record<string, boolean>>({});
 
   // Overview chart state
   const [granularity, setGranularity] = useState<'decade' | 'year' | 'month'>('year');
   const [chartMode, setChartMode] = useState<'bar' | 'area'>('bar');
+  const [overviewMetric, setOverviewMetric] = useState<'items' | 'words'>('items');
+  const [reviewYear, setReviewYear] = useState<number | null>(null);
+
+  // On This Day view state
+  const [otdMonthDay, setOtdMonthDay] = useState<string>(() => {
+    const md = searchParams.get('month_day');
+    if (md && /^\d{2}-\d{2}$/.test(md)) return md;
+    return getTodayMmDd();
+  });
 
   // Chronological feed state
   const [feedRangeMode, setFeedRangeMode] = useState<FeedRangeMode>(initialFrom ? 'range' : 'day');
@@ -96,6 +253,12 @@ export function TimelinePage() {
   const [timeFrom, setTimeFrom] = useState<string>('');
   const [timeTo, setTimeTo] = useState<string>('');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [heatmapYear, setHeatmapYear] = useState<number | null>(() => {
+    const seed = initialDate || initialFrom;
+    if (seed && seed.length >= 4 && /^\d{4}/.test(seed)) return Number(seed.slice(0, 4));
+    return null;
+  });
+  const [heatmapCollapsed, setHeatmapCollapsed] = useState<boolean>(false);
   const [expandedMaps, setExpandedMaps] = useState<Record<string, boolean>>({});
   const [expandedMeta, setExpandedMeta] = useState<Record<string, boolean>>({});
   const [inspectItemId, setInspectItemId] = useState<string | null>(null);
@@ -107,6 +270,12 @@ export function TimelinePage() {
     staleTime: 30000,
   });
 
+  const { data: profile } = useQuery({
+    queryKey: ['profile'],
+    queryFn: api.getProfile,
+    staleTime: 60000,
+  });
+
   const activeFeedFrom = feedRangeMode === 'day' ? selectedDay || undefined : dateFrom || undefined;
   const activeFeedTo = feedRangeMode === 'day' ? selectedDay || undefined : dateTo || dateFrom || undefined;
 
@@ -116,8 +285,33 @@ export function TimelinePage() {
     enabled: viewMode === 'overview',
   });
 
+  const { data: yearReviewData, isLoading: isYearReviewLoading } = useQuery({
+    queryKey: ['analytics-timeline-year-review', reviewYear, filters],
+    queryFn: () => api.getAnalyticsTimelineYearReview({ ...filters, year: reviewYear! }),
+    enabled: viewMode === 'overview' && reviewYear !== null,
+  });
+
+  const { data: otdData, isLoading: isOtdLoading } = useQuery({
+    queryKey: ['analytics-timeline-otd', otdMonthDay, filters],
+    queryFn: () => api.getAnalyticsTimelineOnThisDay({ ...filters, month_day: otdMonthDay }),
+    enabled: viewMode === 'on_this_day',
+  });
+
   const { data: feedData, isLoading: isFeedLoading } = useQuery({
-    queryKey: ['analytics-timeline-feed', filters, activeFeedFrom, activeFeedTo, timeFrom, timeTo, sortOrder],
+    queryKey: [
+      'analytics-timeline-feed',
+      filters,
+      activeFeedFrom,
+      activeFeedTo,
+      timeFrom,
+      timeTo,
+      sortOrder,
+      includeItems,
+      includeLocations,
+      includeHealth,
+      includeFinance,
+      includeFamily,
+    ],
     queryFn: () =>
       api.getAnalyticsTimelineFeed({
         ...filters,
@@ -125,12 +319,28 @@ export function TimelinePage() {
         date_to: activeFeedTo,
         time_from: timeFrom || undefined,
         time_to: timeTo || undefined,
+        include_items: includeItems,
+        include_locations: includeLocations,
+        include_health: includeHealth,
+        include_finance: includeFinance,
+        include_family: includeFamily,
         sort: sortOrder,
       }),
     enabled: viewMode === 'feed',
   });
 
-  // Sync the date picker with the backend's auto-selected latest date on first load
+  const { data: activityData, isLoading: isActivityLoading } = useQuery({
+    queryKey: ['analytics-timeline-activity', heatmapYear, filters],
+    queryFn: () =>
+      api.getAnalyticsTimelineActivity({
+        ...filters,
+        year: heatmapYear ?? undefined,
+      }),
+    enabled: viewMode === 'feed',
+    placeholderData: (prev) => prev,
+  });
+
+  // Sync the date picker & heatmap year with the backend's auto-selected latest date on first load
   useEffect(() => {
     if (viewMode !== 'feed' || !feedData?.date_from) return;
     if (feedRangeMode === 'day' && !selectedDay) {
@@ -139,9 +349,64 @@ export function TimelinePage() {
       setDateFrom(shiftIsoDate(feedData.date_from, -6));
       setDateTo(feedData.date_from);
     }
-  }, [viewMode, feedRangeMode, selectedDay, dateFrom, feedData?.date_from]);
+    if (heatmapYear === null && feedData.date_from.length >= 4) {
+      const yr = Number(feedData.date_from.slice(0, 4));
+      if (!Number.isNaN(yr)) setHeatmapYear(yr);
+    }
+  }, [viewMode, feedRangeMode, selectedDay, dateFrom, heatmapYear, feedData?.date_from]);
 
   const series = overviewData?.series || [];
+
+  const jumpToDay = (isoDay: string) => {
+    setViewMode('feed');
+    setFeedRangeMode('day');
+    setSelectedDay(isoDay);
+    setDateFrom(isoDay);
+    setDateTo(isoDay);
+    if (isoDay.length >= 4) {
+      const yr = Number(isoDay.slice(0, 4));
+      if (!Number.isNaN(yr)) setHeatmapYear(yr);
+    }
+  };
+
+  const jumpToMonth = (year: number, month1Based: number) => {
+    const start = `${year}-${String(month1Based).padStart(2, '0')}-01`;
+    const end = lastDayOfMonth(year, month1Based);
+    setViewMode('feed');
+    setFeedRangeMode('range');
+    setDateFrom(start);
+    setDateTo(end);
+    setSelectedDay(start);
+    setHeatmapYear(year);
+  };
+
+  const handleOverviewPeriodClick = (row: { period: string; year_from: number; year_to: number }) => {
+    if (granularity === 'decade') {
+      setGranularity('year');
+      setFilters((prev) => ({ ...prev, year_from: row.year_from, year_to: row.year_to }));
+      setReviewYear(null);
+      return;
+    }
+    if (granularity === 'year') {
+      setReviewYear(row.year_from);
+      return;
+    }
+    // Month granularity: YYYY-MM -> jump straight into Chronological Feed for that month
+    const mMatch = /^(\d{4})-(\d{2})$/.exec(row.period);
+    if (mMatch) {
+      jumpToMonth(Number(mMatch[1]), Number(mMatch[2]));
+    } else {
+      handleDrillPeriod(row.period, row.year_from, row.year_to);
+    }
+  };
+
+  const handleRandomActiveDay = () => {
+    const days = activityData?.days || [];
+    if (days.length === 0) return;
+    const candidates = days.length > 1 ? days.filter((d) => d.date !== selectedDay) : days;
+    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    if (pick) jumpToDay(pick.date);
+  };
 
   const handleDrillPeriod = (period: string, yearFrom: number, yearTo: number) => {
     setFilteredDrawer({
@@ -173,12 +438,460 @@ export function TimelinePage() {
   const toggleMap = (key: string) => setExpandedMaps((prev) => ({ ...prev, [key]: !prev[key] }));
   const toggleMeta = (key: string) => setExpandedMeta((prev) => ({ ...prev, [key]: !prev[key] }));
 
+  const renderCommIcon = (contentType: string) => {
+    if (contentType === 'chat_log' || contentType === 'sms_log') {
+      return <MessageSquare className="h-2.5 w-2.5" />;
+    }
+    if (contentType === 'call_log') {
+      return <Phone className="h-2.5 w-2.5" />;
+    }
+    if (contentType === 'voicemail') {
+      return <Voicemail className="h-2.5 w-2.5" />;
+    }
+    return <Mail className="h-2.5 w-2.5" />;
+  };
+
+  const renderDaySummaryStrip = (isoDay: string, summary?: TimelineDaySummary) => {
+    if (!summary) return null;
+    const hasPlaces = summary.places.length > 0 || (summary.total_distance_meters ?? 0) > 0;
+    const hasHealth = Boolean(summary.health);
+    const hasFinance = Boolean(summary.finance && summary.finance.transactions_count > 0);
+    const hasPeople = summary.people.length > 0;
+    const hasFamily = summary.family_events.length > 0;
+
+    if (!hasPlaces && !hasHealth && !hasFinance && !hasPeople && !hasFamily) return null;
+
+    const health = summary.health;
+    const finance = summary.finance;
+    const dayYear = Number(isoDay.slice(0, 4));
+
+    return (
+      <div className="space-y-2 rounded-2xl border border-stone-200/90 bg-white/90 px-3.5 py-2.5 text-xs shadow-2xs">
+        {/* Top Row: Places, Health, Finance pills */}
+        {(hasPlaces || hasHealth || hasFinance) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {hasPlaces && (
+              <button
+                type="button"
+                onClick={() => openOnMap(isoDay)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200/80 bg-teal-50/70 px-2.5 py-1 text-[11px] font-medium text-teal-900 hover:bg-teal-100/70"
+              >
+                <MapPin className="h-3 w-3 shrink-0 text-teal-700" />
+                <span className="truncate max-w-[260px]">
+                  {summary.places.length > 0 ? summary.places.slice(0, 3).join(' · ') : 'Mapped activity'}
+                </span>
+                {summary.total_distance_meters != null && summary.total_distance_meters > 0 && (
+                  <span className="font-mono text-[10px] text-teal-700">
+                    ({formatDistanceMeters(summary.total_distance_meters)})
+                  </span>
+                )}
+              </button>
+            )}
+
+            {hasHealth && health && (
+              <Link
+                to={`/health?year=${isoDay.slice(0, 4)}&date=${encodeURIComponent(isoDay)}`}
+                className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-rose-200/80 bg-rose-50/60 px-2.5 py-1 text-[11px] font-medium text-rose-950 hover:bg-rose-100/60"
+                title={`Open Personal Health Hub for ${isoDay}`}
+              >
+                <HeartPulse className="h-3 w-3 shrink-0 text-rose-600" />
+                {health.steps != null && (
+                  <span className="inline-flex items-center gap-1 font-mono">
+                    <Footprints className="h-3 w-3 text-rose-600" />
+                    {health.steps.toLocaleString()}
+                  </span>
+                )}
+                {health.sleep_total_min != null && (
+                  <span className="inline-flex items-center gap-1 font-mono">
+                    <Moon className="h-3 w-3 text-indigo-600" />
+                    {formatSleepMinutes(health.sleep_total_min)}
+                    {health.sleep_score != null ? ` (${health.sleep_score})` : ''}
+                  </span>
+                )}
+                {health.readiness_score != null && (
+                  <span className="inline-flex items-center gap-1 font-mono">
+                    <Activity className="h-3 w-3 text-emerald-600" />
+                    Ready {health.readiness_score}
+                  </span>
+                )}
+                {health.rhr_bpm != null && (
+                  <span className="font-mono text-rose-800">{health.rhr_bpm} bpm</span>
+                )}
+                {health.workouts_count > 0 && (
+                  <span className="inline-flex items-center gap-1 text-rose-900">
+                    <Dumbbell className="h-3 w-3 text-rose-600" />
+                    {health.workout_minutes > 0 ? `${health.workout_minutes}m ` : ''}
+                    {health.workout_types.length > 0
+                      ? health.workout_types.slice(0, 2).join(', ')
+                      : `${health.workouts_count} workout${health.workouts_count === 1 ? '' : 's'}`}
+                  </span>
+                )}
+              </Link>
+            )}
+
+            {hasFinance && finance && (
+              <Link
+                to={`/finance?tab=ledger&date=${encodeURIComponent(isoDay)}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-2.5 py-1 text-[11px] font-medium text-emerald-950 hover:bg-emerald-100/60"
+                title={`View ${isoDay} transactions in Finance Ledger`}
+              >
+                <Landmark className="h-3 w-3 shrink-0 text-emerald-700" />
+                <span>
+                  {finance.transactions_count} {finance.transactions_count === 1 ? 'tx' : 'txs'}
+                </span>
+                {finance.total_spend > 0 && (
+                  <span className="font-mono text-emerald-900">· {formatUsdCompact(finance.total_spend)} spent</span>
+                )}
+                {finance.total_income > 0 && (
+                  <span className="font-mono text-emerald-700">· +{formatUsdCompact(finance.total_income)}</span>
+                )}
+              </Link>
+            )}
+          </div>
+        )}
+
+        {/* People of the Day */}
+        {hasPeople && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500">
+              <User className="h-3 w-3 text-amber-600" />
+              People:
+            </span>
+            {summary.people.map((person) => (
+              <button
+                key={person.person_id}
+                type="button"
+                onClick={() =>
+                  navigate(
+                    `${buildExplorerUrl({ person_id: person.person_id, person_name: person.display_name })}&date=${encodeURIComponent(isoDay)}`,
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-full border border-amber-200/80 bg-amber-50/60 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:border-amber-300 hover:bg-amber-100/70"
+              >
+                <span>{person.display_name}</span>
+                {person.count && person.count > 1 && (
+                  <span className="font-mono text-[10px] text-amber-700">{person.count}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Family Milestones / Birthdays on this date */}
+        {hasFamily && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {summary.family_events.map((ev) => {
+              const isBirth = ev.event_type === 'birth';
+              const targetUrl = ev.individual_id
+                ? `/family?individual=${encodeURIComponent(ev.individual_id)}`
+                : ev.person_id
+                  ? `/people?person=${encodeURIComponent(ev.person_id)}`
+                  : '/family';
+              const yearsDiff = ev.year != null && !Number.isNaN(dayYear) ? dayYear - ev.year : null;
+              const label = ev.is_exact_year
+                ? isBirth
+                  ? `Born on this day`
+                  : `Passed on this day`
+                : isBirth
+                  ? yearsDiff != null && yearsDiff > 0
+                    ? `Birthday (Age ${yearsDiff})`
+                    : 'Birthday'
+                  : ev.year != null
+                    ? `In Memoriam (${ev.year})`
+                    : 'In Memoriam';
+              return (
+                <Link
+                  key={ev.id}
+                  to={targetUrl}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    isBirth
+                      ? 'border-rose-200 bg-rose-50/70 text-rose-900 hover:bg-rose-100/80'
+                      : 'border-stone-200 bg-stone-100/80 text-stone-700 hover:bg-stone-200/70'
+                  }`}
+                >
+                  {isBirth ? <Cake className="h-3 w-3 text-rose-600" /> : <Flower2 className="h-3 w-3 text-stone-500" />}
+                  <span className="font-semibold">{ev.display_name}</span>
+                  <span className="text-[10px] opacity-80">· {label}</span>
+                  {ev.kinship_label && (
+                    <span className="text-[10px] opacity-70">({ev.kinship_label})</span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderPhotoStrip = (entries: TimelineFeedEntry[], key: string) => {
+    const firstTime = entries[0]?.local_time ? formatTimeShort(entries[0].timestamp) : null;
+    const lastTime = entries[entries.length - 1]?.local_time
+      ? formatTimeShort(entries[entries.length - 1].timestamp)
+      : null;
+    const timeRange =
+      firstTime && lastTime && firstTime !== lastTime ? `${firstTime} – ${lastTime}` : firstTime || '';
+    const placeHint = entries.find((e) => e.city || e.place_label);
+    const placeText = placeHint
+      ? [placeHint.city, placeHint.country].filter(Boolean).join(', ') || placeHint.place_label || ''
+      : '';
+
+    return (
+      <div
+        key={key}
+        className="rounded-xl border border-amber-200/80 bg-white p-3.5 text-xs shadow-2xs"
+      >
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {timeRange && (
+              <span className="font-mono text-[11px] font-semibold text-stone-700">{timeRange}</span>
+            )}
+            <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+              <Camera className="h-2.5 w-2.5" />
+              {entries.length} Photos
+            </span>
+            {placeText && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-stone-500">
+                <MapPin className="h-3 w-3 text-teal-700" />
+                {placeText}
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] text-stone-400">Click any photo to inspect</span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+          {entries.map((photo) => (
+            <button
+              key={photo.item_id}
+              type="button"
+              onClick={() => setInspectItemId(photo.item_id)}
+              title={`${photo.title}${photo.local_time ? ` (${formatTimeShort(photo.timestamp)})` : ''}`}
+              className="group relative aspect-square overflow-hidden rounded-lg border border-stone-200 bg-stone-100 text-left hover:ring-2 hover:ring-teal-500/50"
+            >
+              <img
+                src={`/api/items/${encodeURIComponent(photo.item_id)}/thumbnail`}
+                alt={photo.title}
+                loading="lazy"
+                className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+              />
+              {photo.local_time && (
+                <span className="absolute right-1 bottom-1 rounded bg-black/65 px-1 py-0.5 font-mono text-[9px] text-white">
+                  {formatTimeShort(photo.timestamp)}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   const renderEntryCard = (entry: TimelineFeedEntry, key: string) => {
     const hasCoords = entry.latitude != null && entry.longitude != null;
+
+    if (entry.entry_type === 'health_workout') {
+      return (
+        <div
+          key={key}
+          className="rounded-xl border border-rose-200/80 bg-rose-50/40 px-3.5 py-2.5 text-xs shadow-2xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {entry.local_time && (
+                <span className="font-mono text-[11px] font-semibold text-stone-700">
+                  {formatTimeShort(entry.timestamp)}
+                  {entry.end_timestamp && <> – {formatTimeShort(entry.end_timestamp)}</>}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 font-medium text-rose-900">
+                <Dumbbell className="h-3 w-3" />
+                {entry.activity_type || entry.title}
+              </span>
+              {entry.duration_seconds != null && entry.duration_seconds > 0 && (
+                <span className="font-mono text-stone-600">{formatDwellDuration(entry.duration_seconds)}</span>
+              )}
+              {entry.distance_meters != null && entry.distance_meters > 0 && (
+                <span className="font-mono font-medium text-rose-900">
+                  · {formatDistanceMeters(entry.distance_meters)}
+                </span>
+              )}
+              {entry.calories != null && entry.calories > 0 && (
+                <span className="inline-flex items-center gap-0.5 font-mono text-stone-600">
+                  · <Flame className="h-3 w-3 text-amber-600" />
+                  {entry.calories.toLocaleString()} kcal
+                </span>
+              )}
+              {entry.avg_hr != null && (
+                <span className="inline-flex items-center gap-0.5 font-mono text-rose-800">
+                  · <HeartPulse className="h-3 w-3" />
+                  {entry.avg_hr} bpm{entry.peak_hr ? ` (max ${entry.peak_hr})` : ''}
+                </span>
+              )}
+              {entry.source_platform && (
+                <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] text-stone-600">
+                  {formatSourcePlatform(entry.source_platform)}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                to={`/health?tab=workouts${entry.timestamp?.length >= 4 ? `&year=${entry.timestamp.slice(0, 4)}` : ''}${entry.timestamp?.length >= 10 ? `&date=${encodeURIComponent(entry.timestamp.slice(0, 10))}` : ''}`}
+                className="text-[11px] font-medium text-rose-700 hover:underline"
+              >
+                Health Hub
+              </Link>
+              <button
+                type="button"
+                onClick={() => setInspectItemId(entry.item_id)}
+                className="font-medium text-teal-700 hover:underline"
+              >
+                Inspect
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (entry.entry_type === 'health_clinical') {
+      const flag = (entry.abnormal_flag || '').toLowerCase();
+      const flagCls =
+        flag === 'high' || flag === 'low' || flag === 'abnormal'
+          ? 'bg-amber-100 text-amber-900'
+          : flag === 'normal'
+            ? 'bg-emerald-100 text-emerald-900'
+            : 'bg-stone-100 text-stone-700';
+      return (
+        <div
+          key={key}
+          className="rounded-xl border border-rose-200/70 bg-white px-3.5 py-2.5 text-xs shadow-2xs"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {entry.local_time && (
+                  <span className="font-mono text-[11px] font-semibold text-stone-700">
+                    {formatTimeShort(entry.timestamp)}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-900">
+                  <FileHeart className="h-2.5 w-2.5" />
+                  {formatClinicalTypeLabel(entry.record_type)}
+                </span>
+                {entry.value_display && (
+                  <span className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-stone-900">
+                    {entry.value_display}
+                  </span>
+                )}
+                {flag && (
+                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium capitalize ${flagCls}`}>
+                    {flag}
+                  </span>
+                )}
+                {entry.source_platform && (
+                  <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-600">
+                    {formatSourcePlatform(entry.source_platform)}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 text-sm font-semibold text-stone-900">{entry.title}</div>
+              {(entry.provider || entry.institution) && (
+                <div className="mt-0.5 text-[11px] text-stone-500">
+                  {[entry.provider, entry.institution].filter(Boolean).join(' · ')}
+                </div>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Link
+                to={`/health?tab=labs${entry.timestamp?.length >= 4 ? `&year=${entry.timestamp.slice(0, 4)}` : ''}${entry.timestamp?.length >= 10 ? `&date=${encodeURIComponent(entry.timestamp.slice(0, 10))}` : ''}`}
+                className="text-[11px] font-medium text-rose-700 hover:underline"
+              >
+                Health Hub
+              </Link>
+              <button
+                type="button"
+                onClick={() => setInspectItemId(entry.item_id)}
+                className="font-medium text-teal-700 hover:underline"
+              >
+                Inspect
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (entry.entry_type === 'family_event') {
+      const isBirth = entry.event_type === 'birth';
+      const isMarriage = entry.event_type === 'marriage';
+      const targetUrl = entry.individual_id
+        ? `/family?individual=${encodeURIComponent(entry.individual_id)}`
+        : entry.person_id
+          ? `/people?person=${encodeURIComponent(entry.person_id)}`
+          : '/family';
+      return (
+        <div
+          key={key}
+          className={`rounded-xl border px-3.5 py-2.5 text-xs shadow-2xs ${
+            isBirth
+              ? 'border-rose-200 bg-rose-50/40'
+              : isMarriage
+                ? 'border-violet-200 bg-violet-50/40'
+                : 'border-stone-200 bg-stone-50/80'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                  isBirth
+                    ? 'bg-rose-100 text-rose-900'
+                    : isMarriage
+                      ? 'bg-violet-100 text-violet-900'
+                      : 'bg-stone-200 text-stone-800'
+                }`}
+              >
+                {isBirth ? (
+                  <Cake className="h-3 w-3" />
+                ) : isMarriage ? (
+                  <Heart className="h-3 w-3" />
+                ) : (
+                  <Flower2 className="h-3 w-3" />
+                )}
+                {entry.kinship_label || 'Family Milestone'}
+              </span>
+              <span className="text-sm font-semibold text-stone-900">{entry.title}</span>
+              {entry.place_label && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-stone-500">
+                  <MapPin className="h-3 w-3 text-teal-700" />
+                  {entry.place_label}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Link to={targetUrl} className="inline-flex items-center gap-1 font-medium text-violet-700 hover:underline">
+                <GitFork className="h-3 w-3" />
+                Family Hub
+              </Link>
+              <button
+                type="button"
+                onClick={() => setInspectItemId(entry.item_id)}
+                className="font-medium text-teal-700 hover:underline"
+              >
+                Inspect
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const isActivity = entry.entry_type === 'location_event' && entry.location_kind === 'activity';
     const isVisit = entry.entry_type === 'location_event' && entry.location_kind !== 'activity';
     const isMedia = entry.content_type === 'photo' || entry.content_type === 'video';
-    const isComm = entry.content_type === 'email' || entry.content_type === 'chat' || entry.content_type === 'sms';
+    const isComm = COMM_CONTENT_TYPES.has(entry.content_type);
+    const isReadable = entry.entry_type === 'item' && READABLE_CONTENT_TYPES.has(entry.content_type);
     const attachments = entry.attachments || [];
     const primaryThumbAttachment = !entry.has_thumbnail
       ? attachments.find((a) => a.has_thumbnail)
@@ -189,6 +902,8 @@ export function TimelinePage() {
     const mapOpen = Boolean(expandedMaps[key]);
     const metaOpen = Boolean(expandedMeta[key]);
     const hasRawMeta = entry.metadata && Object.keys(entry.metadata).length > 0;
+    const entryPeople = (entry.people || []).filter((p) => !p.is_primary_user);
+    const entryTags = entry.tags || [];
 
     if (isActivity) {
       return (
@@ -324,9 +1039,9 @@ export function TimelinePage() {
                   {isVisit && <MapPin className="h-2.5 w-2.5" />}
                   {entry.content_type === 'photo' && <Camera className="h-2.5 w-2.5" />}
                   {entry.content_type === 'video' && <Video className="h-2.5 w-2.5" />}
-                  {isComm && <Mail className="h-2.5 w-2.5" />}
+                  {isComm && renderCommIcon(entry.content_type)}
                   {!isVisit && !isMedia && !isComm && <FileText className="h-2.5 w-2.5" />}
-                  {isVisit ? entry.location_kind || 'visit' : formatContentType(entry.content_type)}
+                  {isVisit ? formatLocationKind(entry.location_kind) : formatContentType(entry.content_type)}
                 </span>
                 {entry.source_platform && !isVisit && (
                   <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-600">
@@ -342,7 +1057,13 @@ export function TimelinePage() {
                 {isVisit ? formatPlaceTitle(entry) : entry.title}
               </div>
 
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
+              {entry.snippet && (
+                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-stone-600">
+                  {entry.snippet}
+                </p>
+              )}
+
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
                 {(entry.place_label || entry.city || entry.country) && (
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="h-3 w-3 text-teal-700" />
@@ -356,6 +1077,44 @@ export function TimelinePage() {
                   <span>{entry.word_count.toLocaleString()} words</span>
                 )}
               </div>
+
+              {/* Canonical People & Tags chips */}
+              {(entryPeople.length > 0 || entryTags.length > 0) && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {entryPeople.map((person) => (
+                    <button
+                      key={person.person_id}
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          buildExplorerUrl({ person_id: person.person_id, person_name: person.display_name }),
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+                    >
+                      <User className="h-2.5 w-2.5 text-amber-600" />
+                      {person.display_name}
+                    </button>
+                  ))}
+                  {entryTags.map((t) => (
+                    <button
+                      key={t.concept_id}
+                      type="button"
+                      onClick={() =>
+                        setFilteredDrawer({
+                          title: `Tag: ${t.label}`,
+                          subtitle: 'Archive items tagged with this concept',
+                          filters: { concept_id: t.concept_id },
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-800 hover:bg-violet-100"
+                    >
+                      <Tag className="h-2.5 w-2.5 text-violet-500" />
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Inline attached media chips/thumbnails for grouped social posts */}
               {extraAttachments.length > 0 && (
@@ -419,6 +1178,16 @@ export function TimelinePage() {
                 {metaOpen ? 'Hide JSON' : 'Raw'}
               </button>
             )}
+            {isReadable && (
+              <Link
+                to={`/reader?item=${encodeURIComponent(entry.item_id)}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
+                title="Open full text in Reader"
+              >
+                <BookOpen className="h-3 w-3" />
+                Read
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => setInspectItemId(entry.item_id)}
@@ -448,6 +1217,121 @@ export function TimelinePage() {
     );
   };
 
+  const renderFinanceGroupCard = (entries: TimelineFeedEntry[], key: string) => {
+    const totalSpend = entries.reduce((sum, e) => sum + ((e.amount ?? 0) < 0 ? -(e.amount ?? 0) : 0), 0);
+    const totalIncome = entries.reduce((sum, e) => sum + ((e.amount ?? 0) > 0 ? e.amount ?? 0 : 0), 0);
+    const expanded = expandedFinanceGroups[key] ?? entries.length <= 6;
+    const txDay = (entries[0]?.timestamp || '').slice(0, 10);
+    const financeHref = txDay ? `/finance?tab=ledger&date=${encodeURIComponent(txDay)}` : '/finance?tab=ledger';
+
+    return (
+      <div
+        key={key}
+        className="rounded-xl border border-emerald-200/80 bg-emerald-50/30 p-3.5 text-xs shadow-2xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900">
+              <Landmark className="h-3 w-3" />
+              {entries.length} {entries.length === 1 ? 'Transaction' : 'Transactions'}
+            </span>
+            {totalSpend > 0 && (
+              <span className="font-mono font-semibold text-stone-800">
+                ${totalSpend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} spent
+              </span>
+            )}
+            {totalIncome > 0 && (
+              <span className="font-mono font-semibold text-emerald-700">
+                +${totalIncome.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} income
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Link to={financeHref} className="text-[11px] font-medium text-emerald-700 hover:underline">
+              Open in Ledger
+            </Link>
+            <button
+              type="button"
+              onClick={() => setExpandedFinanceGroups((prev) => ({ ...prev, [key]: !expanded }))}
+              className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-900 hover:bg-emerald-50"
+            >
+              {expanded ? (
+                <>
+                  Hide <ChevronUp className="h-3 w-3" />
+                </>
+              ) : (
+                <>
+                  Show all <ChevronDown className="h-3 w-3" />
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {expanded && (
+          <div className="mt-2.5 divide-y divide-emerald-100/80 rounded-lg border border-emerald-200/60 bg-white">
+            {entries.map((tx, idx) => (
+              <div
+                key={`${key}-tx-${tx.record_id ?? idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate font-medium text-stone-900">{tx.title}</span>
+                    {tx.category && (
+                      <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-600">
+                        {tx.category}
+                      </span>
+                    )}
+                    {tx.account_name && (
+                      <span className="text-[10px] text-stone-400">{tx.account_name}</span>
+                    )}
+                  </div>
+                  {tx.memo && (
+                    <div className="truncate text-[10px] text-stone-500">{tx.memo}</div>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <span
+                    className={`font-mono font-semibold ${
+                      (tx.amount ?? 0) < 0 ? 'text-stone-900' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatUsdSigned(tx.amount ?? 0)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setInspectItemId(tx.item_id)}
+                    className="text-[11px] font-medium text-teal-700 hover:underline"
+                  >
+                    Inspect
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderStreamEntries = (entries: TimelineFeedEntry[], prefix: string) => {
+    const blocks = groupStreamBlocks(entries);
+    return blocks.map((block) => {
+      if (block.kind === 'photo_strip') {
+        return renderPhotoStrip(block.entries, `${prefix}-strip-${block.startIndex}`);
+      }
+      if (block.kind === 'finance_group') {
+        return renderFinanceGroupCard(block.entries, `${prefix}-fin-${block.startIndex}`);
+      }
+      const entry = block.entry;
+      return renderEntryCard(
+        entry,
+        `${prefix}-${entry.entry_type}-${entry.location_id ?? entry.record_id ?? entry.item_id}-${block.index}`,
+      );
+    });
+  };
+
   return (
     <div className="space-y-4">
       {/* Header + View Mode Switcher */}
@@ -455,11 +1339,24 @@ export function TimelinePage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-stone-900">Life Timeline & Activity</h1>
           <p className="mt-1 text-sm text-stone-600">
-            Explore your unified chronological feed day-by-day across photos, locations, emails, and documents, or zoom out to the multi-decade overview.
+            Explore your unified chronological dossier day-by-day across photos, locations, communications, health, finance, and family, or zoom out to the multi-decade overview.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+          <Link
+            to={`/chat?q=${encodeURIComponent(
+              viewMode === 'on_this_day'
+                ? 'What happened on this day across my archive and family milestones?'
+                : reviewYear
+                  ? `Summarize my life highlights, places, and key items from ${reviewYear}`
+                  : 'Summarize my life timeline highlights and busiest years',
+            )}&from=timeline${reviewYear ? `&year_from=${reviewYear}&year_to=${reviewYear}` : ''}`}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-teal-900 hover:bg-teal-100"
+          >
+            <Bot className="h-3.5 w-3.5 text-teal-700" />
+            Ask Chat
+          </Link>
           <div className="inline-flex rounded-xl border border-stone-200 bg-white p-0.5">
             <button
               type="button"
@@ -470,6 +1367,16 @@ export function TimelinePage() {
             >
               <ListOrdered className="h-3.5 w-3.5" />
               Chronological Feed
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('on_this_day')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${
+                viewMode === 'on_this_day' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              On This Day
             </button>
             <button
               type="button"
@@ -485,13 +1392,43 @@ export function TimelinePage() {
         </div>
       </div>
 
-      {/* Metadata Filters */}
-      <AnalyticsFilterBar filters={filters} onChange={setFilters} hideYearInputs={viewMode === 'feed'} />
+      {/* Metadata Filters (with Person & Tag pickers) */}
+      <AnalyticsFilterBar
+        filters={filters}
+        onChange={setFilters}
+        hideYearInputs={viewMode !== 'overview'}
+        showEntityPickers
+      />
 
-      {viewMode === 'feed' ? (
+      {viewMode === 'on_this_day' ? (
+        <TimelineOnThisDayView
+          monthDay={otdMonthDay}
+          data={otdData}
+          isLoading={isOtdLoading}
+          birthDate={profile?.birth_date}
+          onChangeMonthDay={setOtdMonthDay}
+          onInspectItem={(id) => setInspectItemId(id)}
+          onOpenFullDay={(isoDay) => jumpToDay(isoDay)}
+        />
+      ) : viewMode === 'feed' ? (
         <>
-          {/* Day / Date-Range / Time-Window Controls */}
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-xs shadow-2xs">
+          {/* Year Activity Calendar Heatmap */}
+          <TimelineYearHeatmap
+            data={activityData}
+            isLoading={isActivityLoading}
+            selectedYear={heatmapYear}
+            selectedDateFrom={activeFeedFrom}
+            selectedDateTo={activeFeedTo}
+            collapsed={heatmapCollapsed}
+            onToggleCollapse={() => setHeatmapCollapsed((v) => !v)}
+            onSelectYear={(yr) => setHeatmapYear(yr)}
+            onSelectDay={jumpToDay}
+            onRandomDay={handleRandomActiveDay}
+          />
+
+          {/* Day / Date-Range / Prev-Next Active Day + Layer Toggles */}
+          <div className="space-y-2.5 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-xs shadow-2xs">
+            <div className="flex flex-wrap items-center gap-3">
             <div className="inline-flex rounded-xl border border-stone-200 bg-stone-50 p-0.5 font-medium">
               <button
                 type="button"
@@ -519,24 +1456,60 @@ export function TimelinePage() {
               </button>
             </div>
 
-            <CalendarDatePicker
-              mode={feedRangeMode}
-              dateFrom={feedRangeMode === 'day' ? selectedDay : dateFrom}
-              dateTo={feedRangeMode === 'day' ? selectedDay : dateTo}
-              timeFrom={timeFrom}
-              timeTo={timeTo}
-              onChange={(next) => {
-                setFeedRangeMode(next.mode);
-                if (next.mode === 'day') {
-                  setSelectedDay(next.dateFrom);
-                } else {
-                  setDateFrom(next.dateFrom);
-                  setDateTo(next.dateTo);
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!feedData?.prev_active_day}
+                onClick={() => feedData?.prev_active_day && jumpToDay(feedData.prev_active_day)}
+                title={
+                  feedData?.prev_active_day
+                    ? `Jump to previous active day (${feedData.prev_active_day})`
+                    : 'No earlier active day'
                 }
-                setTimeFrom(next.timeFrom);
-                setTimeTo(next.timeTo);
-              }}
-            />
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1.5 text-[11px] font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Prev Active
+              </button>
+
+              <CalendarDatePicker
+                mode={feedRangeMode}
+                dateFrom={feedRangeMode === 'day' ? selectedDay : dateFrom}
+                dateTo={feedRangeMode === 'day' ? selectedDay : dateTo}
+                timeFrom={timeFrom}
+                timeTo={timeTo}
+                onChange={(next) => {
+                  setFeedRangeMode(next.mode);
+                  if (next.mode === 'day') {
+                    setSelectedDay(next.dateFrom);
+                  } else {
+                    setDateFrom(next.dateFrom);
+                    setDateTo(next.dateTo);
+                  }
+                  if (next.dateFrom && next.dateFrom.length >= 4) {
+                    const yr = Number(next.dateFrom.slice(0, 4));
+                    if (!Number.isNaN(yr)) setHeatmapYear(yr);
+                  }
+                  setTimeFrom(next.timeFrom);
+                  setTimeTo(next.timeTo);
+                }}
+              />
+
+              <button
+                type="button"
+                disabled={!feedData?.next_active_day}
+                onClick={() => feedData?.next_active_day && jumpToDay(feedData.next_active_day)}
+                title={
+                  feedData?.next_active_day
+                    ? `Jump to next active day (${feedData.next_active_day})`
+                    : 'No later active day'
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1.5 text-[11px] font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next Active
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <select
@@ -558,6 +1531,65 @@ export function TimelinePage() {
                 View on Map
               </button>
             </div>
+            </div>
+
+            {/* Toggleable Structured Layers */}
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-stone-100 pt-2.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500">
+                <Layers className="h-3 w-3 text-teal-700" />
+                Layers:
+              </span>
+              {[
+                {
+                  key: 'items',
+                  label: 'Archive Items',
+                  active: includeItems,
+                  toggle: () => setIncludeItems((v) => !v),
+                  activeCls: 'border-teal-300 bg-teal-50 text-teal-900',
+                },
+                {
+                  key: 'places',
+                  label: 'Places & Routes',
+                  active: includeLocations,
+                  toggle: () => setIncludeLocations((v) => !v),
+                  activeCls: 'border-sky-300 bg-sky-50 text-sky-900',
+                },
+                {
+                  key: 'health',
+                  label: 'Health & Workouts',
+                  active: includeHealth,
+                  toggle: () => setIncludeHealth((v) => !v),
+                  activeCls: 'border-rose-300 bg-rose-50 text-rose-900',
+                },
+                {
+                  key: 'finance',
+                  label: 'Finance Transactions',
+                  active: includeFinance,
+                  toggle: () => setIncludeFinance((v) => !v),
+                  activeCls: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+                },
+                {
+                  key: 'family',
+                  label: 'Family Milestones',
+                  active: includeFamily,
+                  toggle: () => setIncludeFamily((v) => !v),
+                  activeCls: 'border-violet-300 bg-violet-50 text-violet-900',
+                },
+              ].map((layer) => (
+                <button
+                  key={layer.key}
+                  type="button"
+                  onClick={layer.toggle}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    layer.active
+                      ? layer.activeCls
+                      : 'border-stone-200 bg-stone-50 text-stone-400 hover:bg-stone-100 hover:text-stone-600'
+                  }`}
+                >
+                  {layer.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Chronological Day Feed */}
@@ -566,63 +1598,98 @@ export function TimelinePage() {
               Loading chronological timeline...
             </div>
           ) : !feedData || feedData.days.length === 0 ? (
-            <div className="flex h-56 flex-col items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-500">
+            <div className="flex h-56 flex-col items-center justify-center gap-3 rounded-2xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-500">
               <span>No dated items or location records found for this date/time range.</span>
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                {feedData?.prev_active_day && (
+                  <button
+                    type="button"
+                    onClick={() => jumpToDay(feedData.prev_active_day!)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 font-medium text-teal-900 hover:bg-teal-100"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Jump to {feedData.prev_active_day}
+                  </button>
+                )}
+                {feedData?.next_active_day && (
+                  <button
+                    type="button"
+                    onClick={() => jumpToDay(feedData.next_active_day!)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 font-medium text-teal-900 hover:bg-teal-100"
+                  >
+                    Jump to {feedData.next_active_day}
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
               <span className="text-xs text-stone-400">
-                Try stepping to another day, widening the Date Range, or switching to Overview Chart to see populated years.
+                Or click any highlighted day on the Activity Calendar above.
               </span>
             </div>
           ) : (
             <div className="space-y-6">
-              {feedData.days.map((day) => (
-                <section key={day.date} className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-2">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-teal-700" />
-                      <h2 className="text-sm font-semibold text-stone-900">
-                        {formatFriendlyDayHeader(day.date)}
-                      </h2>
-                      <span className="rounded-full bg-stone-100 px-2 py-0.5 font-mono text-[11px] text-stone-600">
-                        {day.count} {day.count === 1 ? 'entry' : 'entries'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openOnMap(day.date)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:underline"
-                    >
-                      <MapIcon className="h-3.5 w-3.5" />
-                      Map this day →
-                    </button>
-                  </div>
-
-                  {/* Date-Only / All-Day Items */}
-                  {day.all_day.length > 0 && (
-                    <div className="space-y-2 rounded-2xl border border-stone-200/80 bg-stone-50/70 p-3">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                        Date-Only / All-Day ({day.all_day.length})
-                      </div>
-                      <div className="space-y-2">
-                        {day.all_day.map((entry, idx) =>
-                          renderEntryCard(entry, `${day.date}-all-${entry.item_id}-${idx}`),
+              {feedData.days.map((day) => {
+                const ageOnDay = computeAgeAtDate(day.date, profile?.birth_date);
+                return (
+                  <section key={day.date} className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Calendar className="h-4 w-4 text-teal-700" />
+                        <h2 className="text-sm font-semibold text-stone-900">
+                          {formatFriendlyDayHeader(day.date)}
+                        </h2>
+                        {ageOnDay !== null && (
+                          <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
+                            Age {ageOnDay}
+                          </span>
                         )}
+                        <span className="rounded-full bg-stone-100 px-2 py-0.5 font-mono text-[11px] text-stone-600">
+                          {day.count} {day.count === 1 ? 'entry' : 'entries'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-xs font-medium">
+                        <Link
+                          to={`/reader?date=${encodeURIComponent(day.date)}`}
+                          className="inline-flex items-center gap-1 text-stone-600 hover:text-teal-800 hover:underline"
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          Open in Reader →
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => openOnMap(day.date)}
+                          className="inline-flex items-center gap-1 text-teal-700 hover:underline"
+                        >
+                          <MapIcon className="h-3.5 w-3.5" />
+                          Map this day →
+                        </button>
                       </div>
                     </div>
-                  )}
 
-                  {/* Timestamped Stream */}
-                  {day.timed.length > 0 && (
-                    <div className="space-y-2.5 border-l-2 border-teal-200/80 pl-4">
-                      {day.timed.map((entry, idx) =>
-                        renderEntryCard(
-                          entry,
-                          `${day.date}-t-${entry.entry_type}-${entry.location_id ?? entry.item_id}-${idx}`,
-                        ),
-                      )}
-                    </div>
-                  )}
-                </section>
-              ))}
+                    {/* Day-at-a-Glance Summary Strip */}
+                    {renderDaySummaryStrip(day.date, day.summary)}
+
+                    {/* Date-Only / All-Day Items */}
+                    {day.all_day.length > 0 && (
+                      <div className="space-y-2 rounded-2xl border border-stone-200/80 bg-stone-50/70 p-3">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                          Date-Only / All-Day ({day.all_day.length})
+                        </div>
+                        <div className="space-y-2">
+                          {renderStreamEntries(day.all_day, `${day.date}-all`)}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Timestamped Stream */}
+                    {day.timed.length > 0 && (
+                      <div className="space-y-2.5 border-l-2 border-teal-200/80 pl-4">
+                        {renderStreamEntries(day.timed, `${day.date}-t`)}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
             </div>
           )}
         </>
@@ -650,7 +1717,10 @@ export function TimelinePage() {
                   <button
                     key={g}
                     type="button"
-                    onClick={() => setGranularity(g)}
+                    onClick={() => {
+                      setGranularity(g);
+                      if (g !== 'year') setReviewYear(null);
+                    }}
                     className={`rounded-lg px-2.5 py-1 capitalize ${
                       granularity === g ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'
                     }`}
@@ -662,24 +1732,68 @@ export function TimelinePage() {
               <div className="inline-flex rounded-xl border border-stone-200 bg-stone-50 p-0.5">
                 <button
                   type="button"
-                  onClick={() => setChartMode('bar')}
-                  className={`rounded-lg px-2.5 py-1 ${chartMode === 'bar' ? 'bg-stone-900 text-white' : 'text-stone-600'}`}
+                  onClick={() => setOverviewMetric('items')}
+                  className={`rounded-lg px-2.5 py-1 ${
+                    overviewMetric === 'items' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600'
+                  }`}
                 >
-                  Stacked Bar
+                  Items
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChartMode('area')}
-                  className={`rounded-lg px-2.5 py-1 ${chartMode === 'area' ? 'bg-stone-900 text-white' : 'text-stone-600'}`}
+                  onClick={() => setOverviewMetric('words')}
+                  className={`rounded-lg px-2.5 py-1 ${
+                    overviewMetric === 'words' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600'
+                  }`}
                 >
-                  Area
+                  Words
                 </button>
               </div>
+              {overviewMetric === 'items' && (
+                <div className="inline-flex rounded-xl border border-stone-200 bg-stone-50 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setChartMode('bar')}
+                    className={`rounded-lg px-2.5 py-1 ${chartMode === 'bar' ? 'bg-stone-900 text-white' : 'text-stone-600'}`}
+                  >
+                    Stacked Bar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartMode('area')}
+                    className={`rounded-lg px-2.5 py-1 ${chartMode === 'area' ? 'bg-stone-900 text-white' : 'text-stone-600'}`}
+                  >
+                    Area
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
           {/* Main Chart */}
           <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+              <span>
+                {granularity === 'decade'
+                  ? 'Click any decade to zoom into its years.'
+                  : granularity === 'year'
+                    ? 'Click any year to open its Year in Review dossier below.'
+                    : 'Click any month to jump directly into its Chronological Feed.'}
+              </span>
+              {(filters.year_from != null || filters.year_to != null) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilters((prev) => ({ ...prev, year_from: undefined, year_to: undefined }));
+                    setReviewYear(null);
+                  }}
+                  className="font-medium text-teal-700 hover:underline"
+                >
+                  Reset Zoom ({filters.year_from ?? '…'}–{filters.year_to ?? '…'})
+                </button>
+              )}
+            </div>
+
             {isOverviewLoading ? (
               <div className="flex h-80 items-center justify-center text-sm text-stone-500">Loading timeline...</div>
             ) : series.length === 0 ? (
@@ -689,19 +1803,48 @@ export function TimelinePage() {
             ) : (
               <div className="h-80 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  {chartMode === 'bar' ? (
+                  {overviewMetric === 'words' ? (
+                    <AreaChart
+                      data={series}
+                      onClick={(state) => {
+                        const lbl = state?.activeLabel ? String(state.activeLabel) : '';
+                        const row = series.find((r) => r.period === lbl);
+                        if (row) handleOverviewPeriodClick(row);
+                      }}
+                    >
+                      <defs>
+                        <linearGradient id="timelineWordsArea" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#4054b2" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="#4054b2" stopOpacity={0.03} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e9f8" />
+                      <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#4b5574' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#4b5574' }} width={48} tickFormatter={formatCompactCount} />
+                      <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#dce2f3', fontSize: '12px' }} />
+                      <Area
+                        type="monotone"
+                        dataKey="words"
+                        name="Words"
+                        stroke="#4054b2"
+                        strokeWidth={2}
+                        fill="url(#timelineWordsArea)"
+                        cursor="pointer"
+                      />
+                    </AreaChart>
+                  ) : chartMode === 'bar' ? (
                     <BarChart
                       data={series}
                       onClick={(state) => {
                         const lbl = state?.activeLabel ? String(state.activeLabel) : '';
                         const row = series.find((r) => r.period === lbl);
-                        if (row) handleDrillPeriod(row.period, row.year_from, row.year_to);
+                        if (row) handleOverviewPeriodClick(row);
                       }}
                     >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#eceae4" />
-                      <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#57534e' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#57534e' }} width={40} />
-                      <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#e7e5e4', fontSize: '12px' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e9f8" />
+                      <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#4b5574' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#4b5574' }} width={40} tickFormatter={formatCompactCount} />
+                      <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#dce2f3', fontSize: '12px' }} />
                       <Legend wrapperStyle={{ fontSize: '12px' }} />
                       {SERIES_META.map((s) => (
                         <Bar key={s.key} dataKey={s.key} name={s.label} stackId="a" fill={s.color} cursor="pointer" />
@@ -713,13 +1856,13 @@ export function TimelinePage() {
                       onClick={(state) => {
                         const lbl = state?.activeLabel ? String(state.activeLabel) : '';
                         const row = series.find((r) => r.period === lbl);
-                        if (row) handleDrillPeriod(row.period, row.year_from, row.year_to);
+                        if (row) handleOverviewPeriodClick(row);
                       }}
                     >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#eceae4" />
-                      <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#57534e' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#57534e' }} width={40} />
-                      <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#e7e5e4', fontSize: '12px' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e9f8" />
+                      <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#4b5574' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#4b5574' }} width={40} tickFormatter={formatCompactCount} />
+                      <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#dce2f3', fontSize: '12px' }} />
                       <Legend wrapperStyle={{ fontSize: '12px' }} />
                       {SERIES_META.map((s) => (
                         <Area
@@ -738,7 +1881,65 @@ export function TimelinePage() {
                 </ResponsiveContainer>
               </div>
             )}
+
+            {/* Life & Family Milestones Strip */}
+            {(overviewData?.milestones?.length || 0) > 0 && (
+              <div className="mt-4 border-t border-stone-100 pt-3">
+                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                  Family &amp; Life Milestones in Span
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {overviewData!.milestones!.map((m, idx) => (
+                    <button
+                      key={`${m.date}-${m.label}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        if (m.date.length === 10) {
+                          jumpToDay(m.date);
+                        } else {
+                          setReviewYear(m.year);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                        m.event_type === 'birth'
+                          ? 'border-rose-200 bg-rose-50/70 text-rose-900 hover:bg-rose-100'
+                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      {m.event_type === 'birth' ? (
+                        <Cake className="h-3 w-3 text-rose-600" />
+                      ) : (
+                        <Flower2 className="h-3 w-3 text-stone-500" />
+                      )}
+                      <span className="font-mono text-[10px] font-semibold">{m.year}</span>
+                      <span>{m.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
+
+          {/* Interactive Year-in-Review Dossier */}
+          {reviewYear !== null && (
+            <TimelineYearReviewPanel
+              year={reviewYear}
+              data={yearReviewData}
+              isLoading={isYearReviewLoading}
+              birthDate={profile?.birth_date}
+              onClose={() => setReviewYear(null)}
+              onInspectYear={(yr) => handleDrillPeriod(String(yr), yr, yr)}
+              onInspectItem={(id) => setInspectItemId(id)}
+              onJumpToMonth={jumpToMonth}
+              onOpenTagDrawer={(conceptId, label) =>
+                setFilteredDrawer({
+                  title: `Tag: ${label} (${reviewYear})`,
+                  subtitle: `Items tagged ${label} in ${reviewYear}`,
+                  filters: { ...filters, concept_id: conceptId, year_from: reviewYear, year_to: reviewYear },
+                })
+              }
+            />
+          )}
 
           {/* Clickable Period Breakdown Table */}
           {series.length > 0 && (
@@ -747,33 +1948,59 @@ export function TimelinePage() {
                 <thead className="border-b border-stone-200 bg-stone-50 text-[11px] uppercase tracking-wider text-stone-500">
                   <tr>
                     <th className="px-4 py-2.5">Period</th>
-                    <th className="px-3 py-2.5">Total</th>
+                    <th className="px-3 py-2.5">Items</th>
+                    <th className="px-3 py-2.5">Words</th>
                     <th className="px-3 py-2.5">Documents</th>
                     <th className="px-3 py-2.5">Blog / Web</th>
                     <th className="px-3 py-2.5">Comms</th>
-                    <th className="px-3 py-2.5">Transcripts</th>
                     <th className="px-3 py-2.5">Photos / Videos</th>
-                    <th className="px-4 py-2.5 text-right">Inspect</th>
+                    <th className="px-3 py-2.5">Workouts</th>
+                    <th className="px-4 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {[...series].reverse().map((row) => (
-                    <tr key={row.period} className="hover:bg-stone-50/70">
-                      <td className="px-4 py-2 font-mono font-semibold text-stone-900">{row.period}</td>
-                      <td className="px-3 py-2 font-mono font-semibold text-teal-800">{row.total}</td>
-                      <td className="px-3 py-2 font-mono text-stone-600">{row.documents}</td>
-                      <td className="px-3 py-2 font-mono text-stone-600">{row.blog_posts}</td>
-                      <td className="px-3 py-2 font-mono text-stone-600">{row.communications}</td>
-                      <td className="px-3 py-2 font-mono text-stone-600">{row.transcripts}</td>
-                      <td className="px-3 py-2 font-mono text-stone-600">{row.photos_videos}</td>
-                      <td className="px-4 py-2 text-right">
+                    <tr
+                      key={row.period}
+                      className={`hover:bg-stone-50/70 ${
+                        granularity === 'year' && reviewYear === row.year_from ? 'bg-teal-50/50' : ''
+                      }`}
+                    >
+                      <td className="px-4 py-2 font-mono font-semibold text-stone-900">
                         <button
                           type="button"
-                          onClick={() => handleDrillPeriod(row.period, row.year_from, row.year_to)}
-                          className="font-medium text-teal-700 hover:text-teal-900 hover:underline"
+                          onClick={() => handleOverviewPeriodClick(row)}
+                          className="hover:text-teal-700 hover:underline"
                         >
-                          Inspect
+                          {row.period}
                         </button>
+                      </td>
+                      <td className="px-3 py-2 font-mono font-semibold text-teal-800">{row.total.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{formatCompactCount(row.words ?? 0)}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{row.documents.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{row.blog_posts.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{row.communications.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{row.photos_videos.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-rose-700">
+                        {(row.workouts_count ?? 0) > 0 ? row.workouts_count!.toLocaleString() : '—'}
+                      </td>
+                      <td className="px-4 py-2 text-right">
+                        <div className="inline-flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => handleOverviewPeriodClick(row)}
+                            className="font-medium text-stone-600 hover:text-teal-800 hover:underline"
+                          >
+                            {granularity === 'decade' ? 'Zoom' : granularity === 'year' ? 'Review' : 'Feed'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDrillPeriod(row.period, row.year_from, row.year_to)}
+                            className="font-medium text-teal-700 hover:text-teal-900 hover:underline"
+                          >
+                            Inspect
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

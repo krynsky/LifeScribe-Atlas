@@ -899,6 +899,39 @@ class GoogleHealthFhirExtractor(BaseExtractor):
                         _, _, val_txt = _coding_info(obj.get("valueCodeableConcept"))
                     if not val_txt and val_num is not None:
                         val_txt = f"{val_num} {unit}".strip()
+                    rec_meta: dict[str, Any] = {}
+                    # Handle FHIR Observation.component (e.g., Blood Pressure systolic/diastolic)
+                    comps = obj.get("component")
+                    if not val_txt and isinstance(comps, list) and comps:
+                        sys_bp: float | None = None
+                        dia_bp: float | None = None
+                        comp_parts: list[str] = []
+                        for comp in comps:
+                            if not isinstance(comp, dict):
+                                continue
+                            _, cc, cname = _coding_info(comp.get("code"))
+                            cvq = comp.get("valueQuantity") if isinstance(comp.get("valueQuantity"), dict) else None
+                            cval = _safe_float(cvq.get("value")) if cvq else None
+                            cunit = str(cvq.get("unit") or cvq.get("code") or "") if cvq else ""
+                            clow = f"{cc} {cname}".lower()
+                            if cval is not None:
+                                if "8480-6" in clow or "systolic" in clow:
+                                    sys_bp = cval
+                                elif "8462-4" in clow or "diastolic" in clow:
+                                    dia_bp = cval
+                                comp_parts.append(f"{cname}: {cval:g} {cunit}".strip())
+                            else:
+                                cstr = str(comp.get("valueString") or "").strip()
+                                if cstr:
+                                    comp_parts.append(f"{cname}: {cstr}".strip())
+                        if sys_bp is not None and dia_bp is not None:
+                            val_num = sys_bp
+                            unit = "mmHg"
+                            val_txt = f"{sys_bp:g}/{dia_bp:g} mmHg"
+                            rec_meta["systolic"] = sys_bp
+                            rec_meta["diastolic"] = dia_bp
+                        elif comp_parts:
+                            val_txt = "; ".join(comp_parts)
                     # Category: vital-signs vs laboratory
                     cats = obj.get("category") or []
                     cat_str = json.dumps(cats).lower()
@@ -943,6 +976,7 @@ class GoogleHealthFhirExtractor(BaseExtractor):
                         institution=inst,
                         source_platform=src_plat,
                         dedupe_key=dkey,
+                        metadata=rec_meta,
                     )
 
                 elif rt == "Condition":

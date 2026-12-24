@@ -29,7 +29,7 @@ This file captures project-level build workflows, architecture rules, and produc
 - **Life Domains are flat (single-level) top-level pillars only**:
   - Do not reintroduce subdomains or treat `life_domains.parent_id` as active; hierarchical organization lives in **Tags & Vocabulary** (`concepts`), not Life Domains.
 - **Canonical People (`people` / `item_people`) vs. Tags (`concepts`)**:
-  - Always query and display people via canonical `person_id` (`people` / `item_people`), never raw `item_tags` strings, so aliases roll up cleanly everywhere (Overview, Reader).
+  - Always query and display people via canonical `person_id` (`people` / `item_people`), never raw `item_tags` strings, so aliases roll up cleanly everywhere (Dashboard, Reader).
   - Unmatched standalone social `@handles` (e.g., `@xprize`) are staged as `unreviewed` so brand/org handles do not pollute **Top People**. Converting a handle to an Organization/Tag (`convert_people_to_concepts`) permanently remembers the alias for future imports.
   - Keep **Top People** and **Top Tags** in separate UI sections/boxes; exclude people names/aliases from **Top Tags**.
   - When bulk-converting slug-style tags (e.g. `matt-mullenweg`) into People, format display names in Title Case (`Matt Mullenweg`).
@@ -43,7 +43,7 @@ This file captures project-level build workflows, architecture rules, and produc
 ## 4. Global Navigation, Drawers & UI Copy Conventions
 
 - **Inspect always stays on-page**:
-  - Every **Inspect** link across the entire app (Timeline, Map, Overview, Reader, etc.) must keep the user on the current page and open a slide-out drawer (`ItemInspectorDrawer` for individual items, `FilteredItemsDrawer` for groups/collections). Never redirect to `/explorer?inspect=...`.
+  - Every **Inspect** link across the entire app (Dashboard, Timeline, Map, Reader, etc.) must keep the user on the current page and open a slide-out drawer (`ItemInspectorDrawer` for individual items, `FilteredItemsDrawer` for groups/collections). Never redirect to `/explorer?inspect=...`.
 - **Sidebar Navigation structure**:
   - Under **Workspace**: place **People** directly under **Import**, and **Tags** directly under **People** (data-curation tools feeding Insights).
   - **Family** (renamed from `Family Tree`) lives under **Reader** in Insights and contains subpages for **Family Tree**, **Family Milestones** (moved off Overview/Timeline), **Family Roots** (moved off Map), and **DNA Heritage**.
@@ -83,6 +83,10 @@ This file captures project-level build workflows, architecture rules, and produc
 
 ## 6. Importers, File Monitoring & Data Hygiene
 
+- **Source-of-truth & multi-source enrichment (core platform principle)**:
+  - Treat imported source files (MyHeritage `.ged`, Google Contacts `.csv`, Quicken/Mint/Schwab ledgers, Health/clinical exports) as the authoritative source of truth for factual data. Do **not** build in-app editors that fork factual upstream records; users should fix factual data upstream (e.g., in MyHeritage or Google Contacts) and refresh the export so the raw archive and Atlas stay in sync.
+  - Reserve in-app manual curation for **cross-source glue** that no single upstream platform owns: canonical identity linking/merging (`people`, `genealogy_individuals.person_id`), Life Domains (`domain_source = 'manual'`), Tags/Concepts, and personal `user_notes`.
+  - When multiple imported sources cover the same entity, prefer **read-time multi-source enrichment with clear source priority** rather than manual duplication (e.g., `GenealogyRepository.get_tree()` uses GEDCOM birth dates/places first and falls back to linked `people.birth_date` / `people.birth_place` populated from Google Contacts when GEDCOM is blank).
 - **Preserve manual work on rescans**: Never overwrite `domain_source = 'manual'`, manual tags/dates/locations, `user_notes`, or photo OCR chunks during re-extraction.
 - **File monitoring**: Background watcher + startup catch-up handles modified files (re-scan), moved files (relink via hash/dev+ino), and deleted files (`auto_delete` policy).
 - **SMS / Calls / Google Voice**: Classify `call_log`, `voicemail`, and `sms_log` distinctly (never group calls/voicemails under SMS), map phone numbers to canonical people, and stream paired voicemail MP3s in-place.

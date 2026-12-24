@@ -1,0 +1,21 @@
+{
+  "name": "LifeScribe Atlas",
+  "short_name": "LifeScribe",
+  "description": "Local-first personal life archive, timeline, map, and AI assistant.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#f6f8ff",
+  "theme_color": "#35499a",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -333,3 +333,74 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
     Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
   return 2 * r * Math.asin(Math.min(1, Math.sqrt(a)));
 }
+
+/**
+ * Generate a smooth great-circle GeoJSON coordinate array (split cleanly at the antimeridian)
+ * between two lat/lon points for flight arc rendering.
+ */
+export function buildGreatCircleSegments(
+  fromLat: number,
+  fromLon: number,
+  toLat: number,
+  toLon: number,
+  steps = 36,
+): [number, number][][] {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+
+  const lat1 = toRad(fromLat);
+  const lon1 = toRad(fromLon);
+  const lat2 = toRad(toLat);
+  const lon2 = toRad(toLon);
+
+  const x1 = Math.cos(lat1) * Math.cos(lon1);
+  const y1 = Math.cos(lat1) * Math.sin(lon1);
+  const z1 = Math.sin(lat1);
+
+  const x2 = Math.cos(lat2) * Math.cos(lon2);
+  const y2 = Math.cos(lat2) * Math.sin(lon2);
+  const z2 = Math.sin(lat2);
+
+  const dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2));
+  const omega = Math.acos(dot);
+
+  const rawPts: [number, number][] = [];
+  if (omega < 1e-4) {
+    rawPts.push([fromLon, fromLat], [toLon, toLat]);
+  } else {
+    const sinOmega = Math.sin(omega);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const a = Math.sin((1 - t) * omega) / sinOmega;
+      const b = Math.sin(t * omega) / sinOmega;
+      const x = a * x1 + b * x2;
+      const y = a * y1 + b * y2;
+      const z = a * z1 + b * z2;
+      const lat = toDeg(Math.atan2(z, Math.sqrt(x * x + y * y)));
+      const lon = toDeg(Math.atan2(y, x));
+      rawPts.push([lon, lat]);
+    }
+  }
+
+  // Split across antimeridian (|delta lon| > 180) so lines never stretch across the entire world map
+  const segments: [number, number][][] = [[]];
+  for (let i = 0; i < rawPts.length; i++) {
+    const pt = rawPts[i];
+    const cur = segments[segments.length - 1];
+    if (cur.length > 0 && Math.abs(pt[0] - cur[cur.length - 1][0]) > 180) {
+      segments.push([pt]);
+    } else {
+      cur.push(pt);
+    }
+  }
+  return segments.filter((s) => s.length >= 2);
+}
+
+export function normalizeCountryKey(name: string | null | undefined): string {
+  if (!name) return '';
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/^the\s+/, '')
+    .replace(/\s+/g, ' ');
+}

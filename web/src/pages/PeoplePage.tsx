@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AtSign,
+  Bot,
   Building2,
   Calendar,
   Check,
@@ -825,6 +826,19 @@ export function PeoplePage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(
+                            `/chat?q=${encodeURIComponent(`Summarize my conversations, photos, and shared memories with ${detail.display_name}`)}&person_id=${encodeURIComponent(detail.id)}&from=people`,
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
+                        title="Ask Archive Chat about this person"
+                      >
+                        <Bot className="h-3.5 w-3.5 text-teal-700" />
+                        Ask Chat
+                      </button>
                       <button
                         type="button"
                         onClick={() =>

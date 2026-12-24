@@ -27,6 +27,7 @@ RUN pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock* README.md* ./
 COPY backend/ ./backend/
+COPY docs/ ./docs/
 COPY run.py ./run.py
 COPY --from=web-builder /build/web/dist ./web/dist
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -66,6 +66,7 @@ function asString(val: unknown): string {
 
 export function RulesTriagePage() {
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<'rules' | 'triage' | 'ai_queue'>('rules');
   const [inspectItemId, setInspectItemId] = useState<string | null>(null);
 
@@ -120,6 +121,26 @@ export function RulesTriagePage() {
   // AI Queue state
   const [selectedSuggestions, setSelectedSuggestions] = useState<string[]>([]);
   const [aiQueueNotice, setAiQueueNotice] = useState('');
+
+  // Support URL prefill from DomainsPage Unclassified Triage (e.g., /rules?platform=digsby&cond_domain=Unclassified&action_domain=Communication)
+  useEffect(() => {
+    const prefillPlatform = searchParams.get('platform');
+    const prefillCondDomain = searchParams.get('cond_domain');
+    const prefillActionDomain = searchParams.get('action_domain');
+    if (prefillPlatform || prefillCondDomain || prefillActionDomain) {
+      setTab('rules');
+      if (prefillPlatform) {
+        setCondPlatform(prefillPlatform);
+        setShowAdvancedConds(true);
+      }
+      if (prefillCondDomain) setCondDomain(prefillCondDomain);
+      if (prefillActionDomain) setActionDomain(prefillActionDomain);
+      if (prefillPlatform && prefillActionDomain) {
+        setRuleName(`Classify ${formatSourcePlatform(prefillPlatform)} as ${prefillActionDomain}`);
+      }
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const { data: status } = useQuery({ queryKey: ['system-status'], queryFn: api.getSystemStatus });
   const canonicalDomains = [...(status?.taxonomy.domains || [])].sort((a, b) =>

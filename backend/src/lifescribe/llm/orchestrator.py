@@ -29,9 +29,22 @@ _PLACES_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 _STATS_INTENT_RE = re.compile(
-    r"\b(how many|stats|statistics|overview|breakdown|duplicates?|missing files?|archive health|total items?)\b",
+    r"\b(how many|stats|statistics|archive overview|breakdown|duplicates?|missing files?|archive health|data audit|total items?)\b",
     re.IGNORECASE,
 )
+_FINANCE_INTENT_RE = re.compile(
+    r"\b(financ(?:e|ial)|spend(?:ing)?|expense(?:s)?|income|dividend(?:s)?|invest(?:ing|ment)?|ledger|transaction(?:s)?|cashflow|budget|net worth|schwab|mint|quicken|simplifi)\b",
+    re.IGNORECASE,
+)
+_PERSONAL_HEALTH_INTENT_RE = re.compile(
+    r"\b(personal health|health trends?|health records?|lab(?:s| results?)?|abnormal|cholesterol|a1c|glucose|biometric(?:s)?|weight|body fat|sleep|hrv|steps|workout(?:s)?|exercise|clinical|medication(?:s)?|surger(?:y|ies)|surgical|immunization(?:s)?|kaiser|oura|withings)\b",
+    re.IGNORECASE,
+)
+_FAMILY_INTENT_RE = re.compile(
+    r"\b(family(?: history| tree| story| milestones?| members?)?|ancestor(?:s|al)?|ancestry|genealogy|dna|heritage|23andme|myheritage|grandparent(?:s)?|kinship|migration paths?)\b",
+    re.IGNORECASE,
+)
+_ON_THIS_DAY_RE = re.compile(r"\b(on this day|today in (?:my |the )?archive|this day in history)\b", re.IGNORECASE)
 _CONTENT_TYPE_HINTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bblog\s+posts?\b", re.IGNORECASE), "blog_post"),
     (re.compile(r"\bemails?\b", re.IGNORECASE), "email"),
@@ -68,6 +81,114 @@ def _strip_year_tokens(text: str) -> str:
     cleaned = _DECADE_RE.sub(" ", cleaned)
     cleaned = _YEAR_RE.sub(" ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _summarize_tool_result(tool_name: str, args: dict[str, Any], res: dict[str, Any]) -> dict[str, Any] | None:
+    """Extract compact structured KPIs from a tool output for inline Chat UI summary cards."""
+    if not isinstance(res, dict) or res.get("error"):
+        return None
+    if tool_name == "query_finance":
+        sec = res.get("section")
+        if sec == "overview":
+            k = res.get("kpis") or {}
+            tx_cnt = int(k.get("tx_count") or k.get("total_transactions") or 0)
+            if not tx_cnt:
+                return None
+            metrics = [{"label": "Transactions", "value": f"{tx_cnt:,}"}]
+            acct_cnt = k.get("account_count") if k.get("account_count") is not None else k.get("accounts_count")
+            if acct_cnt is not None:
+                metrics.append({"label": "Accounts", "value": str(acct_cnt)})
+            outflow = k.get("total_outflow") if k.get("total_outflow") is not None else k.get("total_spending")
+            if outflow is not None:
+                metrics.append({"label": "Outflow", "value": f"${abs(float(outflow)):,.0f}"})
+            inflow = k.get("total_inflow") if k.get("total_inflow") is not None else k.get("total_income")
+            if inflow is not None:
+                metrics.append({"label": "Inflow", "value": f"${float(inflow):,.0f}"})
+            return {"kind": "finance", "title": "Finance Overview", "link": "/finance", "metrics": metrics[:4]}
+        if sec == "spending":
+            t = res.get("totals") or {}
+            cats = res.get("top_categories") or []
+            metrics = []
+            sp_val = t.get("spending") or t.get("total_spending")
+            if sp_val is not None:
+                metrics.append({"label": "Total Spending", "value": f"${abs(float(sp_val)):,.0f}"})
+            if cats:
+                top_c = cats[0]
+                metrics.append({"label": "Top Category", "value": str(top_c.get("category") or top_c.get("name") or "—")})
+            if not metrics:
+                return None
+            yr = args.get("year")
+            return {
+                "kind": "finance",
+                "title": f"Spending ({yr})" if yr else "Spending Summary",
+                "link": "/finance",
+                "metrics": metrics[:4],
+            }
+        if sec == "investing":
+            k = res.get("kpis") or {}
+            metrics = []
+            if k.get("total_dividends") is not None:
+                metrics.append({"label": "Dividends", "value": f"${float(k['total_dividends']):,.2f}"})
+            if k.get("total_interest") is not None:
+                metrics.append({"label": "Interest", "value": f"${float(k['total_interest']):,.2f}"})
+            if not metrics:
+                return None
+            return {"kind": "finance", "title": "Investing & Dividends", "link": "/finance", "metrics": metrics[:4]}
+    if tool_name == "query_personal_health":
+        sec = res.get("section")
+        if sec == "overview":
+            k = res.get("kpis") or {}
+            metrics = [
+                {"label": "Biometric Days", "value": f"{int(k.get('daily_days') or 0):,}"},
+                {"label": "Workouts", "value": f"{int(k.get('workouts_count') or k.get('workouts') or 0):,}"},
+                {"label": "Clinical Records", "value": f"{int(k.get('clinical_records') or 0):,}"},
+            ]
+            if k.get("abnormal_labs"):
+                metrics.append({"label": "Abnormal Flags", "value": str(k["abnormal_labs"])})
+            return {"kind": "health", "title": "Personal Health", "link": "/health", "metrics": metrics[:4]}
+        if sec == "clinical":
+            return {
+                "kind": "health",
+                "title": "Clinical Records",
+                "link": "/health",
+                "metrics": [{"label": "Matching Records", "value": f"{int(res.get('total') or 0):,}"}],
+            }
+    if tool_name == "query_family_history":
+        sec = res.get("section")
+        if sec == "overview":
+            k = res.get("kpis") or {}
+            metrics = [
+                {"label": "Individuals", "value": f"{int(k.get('individuals') or 0):,}"},
+                {"label": "Families", "value": f"{int(k.get('families') or 0):,}"},
+                {"label": "Ancestral Places", "value": f"{int(k.get('places_count') or 0):,}"},
+            ]
+            return {"kind": "family", "title": "Family & Heritage", "link": "/family", "metrics": metrics}
+    if tool_name == "filter_timeline_and_places":
+        if res.get("on_this_day"):
+            return {
+                "kind": "timeline",
+                "title": f"On This Day ({res['on_this_day']})",
+                "link": "/timeline",
+                "metrics": [
+                    {"label": "Items", "value": f"{int(res.get('total_matching_items') or 0):,}"},
+                    {"label": "Years", "value": str(res.get("distinct_years") or 0)},
+                    {"label": "Family Milestones", "value": str(len(res.get("family_events") or []))},
+                ],
+            }
+        countries = res.get("countries") or []
+        cities = res.get("cities") or []
+        if countries or cities:
+            return {
+                "kind": "travel",
+                "title": "Travel & Places",
+                "link": "/map",
+                "metrics": [
+                    {"label": "Countries", "value": str(len(countries))},
+                    {"label": "Cities", "value": str(len(cities))},
+                    {"label": "Matching Items", "value": f"{int(res.get('total_matching_items') or 0):,}"},
+                ],
+            }
+    return None
 
 EPISTEMIC_SYSTEM_PROMPT = """You are LifeScribe Atlas Assistant, answering questions about one person's local personal archive.
 
@@ -114,6 +235,7 @@ class _EvidenceRegistry:
                 "locator": hit.get("locator", "Metadata"),
                 "domain": hit.get("domain", ""),
                 "content_type": hit.get("content_type", ""),
+                "source_platform": hit.get("source_platform", ""),
                 "primary_date": hit.get("primary_date"),
                 "canonical_path": hit.get("canonical_path", ""),
                 "snippet": str(hit.get("snippet") or hit.get("text") or "")[:360],
@@ -197,6 +319,54 @@ class _EvidenceRegistry:
                 )
                 annotated_items.append({**it, "citation": f"[{marker}]"})
             return {**result, "items": annotated_items}
+        if tool_name == "query_finance" and result.get("section") == "ledger":
+            for tx in (result.get("transactions") or [])[:6]:
+                if tx.get("item_id"):
+                    self.add_hit(
+                        {
+                            "item_id": tx["item_id"],
+                            "chunk_id": 0,
+                            "title": f"{tx.get('payee') or 'Transaction'} ({tx.get('category') or 'Finance'})",
+                            "locator": f"Finance Ledger ({tx.get('account_name') or 'Account'})",
+                            "domain": "Finance",
+                            "content_type": "financial_record",
+                            "primary_date": tx.get("date"),
+                            "text": f"{tx.get('date')}: {tx.get('payee')} {tx.get('amount')} [{tx.get('category')}]",
+                        }
+                    )
+        if tool_name == "query_personal_health" and result.get("section") == "clinical":
+            for rec in (result.get("records") or [])[:6]:
+                if rec.get("item_id"):
+                    self.add_hit(
+                        {
+                            "item_id": rec["item_id"],
+                            "chunk_id": 0,
+                            "title": str(rec.get("name") or rec.get("record_type") or "Clinical Record"),
+                            "locator": f"Clinical ({rec.get('record_type') or 'record'})",
+                            "domain": "Health",
+                            "content_type": "health_record",
+                            "primary_date": rec.get("date"),
+                            "text": f"{rec.get('name')}: {rec.get('value')} {rec.get('unit') or ''}".strip(),
+                        }
+                    )
+        if tool_name == "query_family_history" and result.get("section") == "tree":
+            seen_tree_items: set[str] = set()
+            for ind in (result.get("individuals") or [])[:6]:
+                iid = ind.get("item_id")
+                if iid and iid not in seen_tree_items:
+                    seen_tree_items.add(iid)
+                    self.add_hit(
+                        {
+                            "item_id": iid,
+                            "chunk_id": 0,
+                            "title": f"Family Tree — {ind.get('full_name') or 'Individual'}",
+                            "locator": f"Genealogy ({ind.get('kinship_label') or 'relative'})",
+                            "domain": "Genealogy",
+                            "content_type": "genealogy",
+                            "primary_date": ind.get("birth_date"),
+                            "text": f"{ind.get('full_name')} ({ind.get('kinship_label') or ''}) b. {ind.get('birth_date') or '?'} {ind.get('birth_place') or ''}".strip(),
+                        }
+                    )
         return result
 
     def format_context_block(self) -> str:
@@ -225,6 +395,8 @@ def validate_citations(answer_text: str, sources: list[dict[str, Any]]) -> tuple
                     "title": src["title"],
                     "locator": src["locator"],
                     "domain": src["domain"],
+                    "content_type": src.get("content_type", ""),
+                    "source_platform": src.get("source_platform", ""),
                     "primary_date": src["primary_date"],
                     "snippet": src["snippet"],
                     "resolved": True,
@@ -342,8 +514,31 @@ class ChatOrchestrator:
 
         filter_hint = ""
         active_f = {k: v for k, v in f.items() if v}
+        if active_f.get("year_from") and not active_f.get("date_from"):
+            active_f["date_from"] = str(active_f["year_from"])
+        if active_f.get("year_to") and not active_f.get("date_to"):
+            active_f["date_to"] = str(active_f["year_to"])
         if active_f:
             filter_hint = f"\nActive user filters: {json.dumps(active_f)}"
+
+        # If scoped to a specific item_id, pre-load its details so the model can cite it immediately
+        if active_f.get("item_id"):
+            item_res = self.tools.get_item_details(str(active_f["item_id"]), include_chunks=True)
+            if not item_res.get("error"):
+                evidence.ingest_tool_result("get_item_details", item_res)
+                tc_rec = {
+                    "step": 0,
+                    "tool": "get_item_details",
+                    "arguments": {"item_id": str(active_f["item_id"])},
+                    "sources_added": len(evidence.sources),
+                }
+                executed_tools.append(tc_rec)
+                yield ChatEvent("tool_call", tc_rec)
+                yield ChatEvent("retrieval", {"mode": "scoped_item", "sources": evidence.sources})
+                filter_hint += (
+                    f"\nScoped item context (cite with [S1]..[S{len(evidence.sources)}]):\n"
+                    f"{evidence.format_context_block()[:4500]}"
+                )
 
         accumulated_content = ""
         accumulated_reasoning = ""
@@ -413,15 +608,19 @@ class ChatOrchestrator:
                     try:
                         raw_res = self.tools.dispatch(tname, parsed_args)
                         annotated = evidence.ingest_tool_result(tname, raw_res)
+                        tc_summary = _summarize_tool_result(tname, parsed_args, raw_res)
                     except Exception as exc:
                         annotated = {"error": str(exc)}
+                        tc_summary = None
 
-                    tool_record = {
+                    tool_record: dict[str, Any] = {
                         "step": step,
                         "tool": tname,
                         "arguments": parsed_args,
                         "sources_added": len(evidence.sources),
                     }
+                    if tc_summary:
+                        tool_record["summary"] = tc_summary
                     executed_tools.append(tool_record)
                     yield ChatEvent("tool_call", tool_record)
 
@@ -466,18 +665,21 @@ class ChatOrchestrator:
 
         # Mode C: Single-pass Hybrid RAG streaming fallback
         if fallback_to_rag:
-            search_res = self.tools.search_archive(
-                user_msg,
-                domain=f.get("domain"),
-                content_type=f.get("content_type"),
-                date_from=f.get("date_from"),
-                date_to=f.get("date_to"),
-                country=f.get("country"),
-                tag=f.get("tag"),
-                limit=8,
-            )
-            evidence.ingest_tool_result("search_archive", search_res)
-            yield ChatEvent("retrieval", {"mode": search_res["mode"], "sources": evidence.sources})
+            if not evidence.sources:
+                search_res = self.tools.search_archive(
+                    user_msg,
+                    domain=active_f.get("domain"),
+                    content_type=active_f.get("content_type"),
+                    source_platform=active_f.get("source_platform"),
+                    date_from=active_f.get("date_from"),
+                    date_to=active_f.get("date_to"),
+                    country=active_f.get("country"),
+                    tag=active_f.get("tag"),
+                    person_id=active_f.get("person_id"),
+                    limit=8,
+                )
+                evidence.ingest_tool_result("search_archive", search_res)
+                yield ChatEvent("retrieval", {"mode": search_res["mode"], "sources": evidence.sources})
 
             if not evidence.sources:
                 no_ctx = (
@@ -552,8 +754,8 @@ class ChatOrchestrator:
     ) -> AsyncIterator[ChatEvent]:
         """Deterministic Zero-AI router for Evidence-Only mode (no LLM calls)."""
         yr_from, yr_to = _extract_year_range(user_msg)
-        explicit_date_from = filters.get("date_from")
-        explicit_date_to = filters.get("date_to")
+        explicit_date_from = filters.get("date_from") or (str(filters["year_from"]) if filters.get("year_from") else None)
+        explicit_date_to = filters.get("date_to") or (str(filters["year_to"]) if filters.get("year_to") else None)
         if explicit_date_from and str(explicit_date_from)[:4].isdigit():
             yr_from = int(str(explicit_date_from)[:4])
         if explicit_date_to and str(explicit_date_to)[:4].isdigit():
@@ -565,6 +767,9 @@ class ChatOrchestrator:
         soft_domain = None if explicit_domain else self._detect_domain_hint(user_msg)
         explicit_ctype = filters.get("content_type")
         soft_ctype = None if explicit_ctype else _extract_content_type_hint(user_msg)
+        explicit_person_id = filters.get("person_id")
+        explicit_platform = filters.get("source_platform")
+        explicit_item_id = filters.get("item_id")
 
         year_label = (
             f"in {yr_from}"
@@ -573,6 +778,276 @@ class ChatOrchestrator:
             if yr_from is not None and yr_to is not None
             else "across your archive"
         )
+
+        # 0. Scoped single item -> get_item_details
+        if explicit_item_id:
+            detail = self.tools.get_item_details(str(explicit_item_id), include_chunks=True)
+            if not detail.get("error"):
+                evidence.ingest_tool_result("get_item_details", detail)
+                tc_rec = {
+                    "step": 1,
+                    "tool": "get_item_details",
+                    "arguments": {"item_id": str(explicit_item_id)},
+                    "sources_added": len(evidence.sources),
+                }
+                executed_tools.append(tc_rec)
+                yield ChatEvent("tool_call", tc_rec)
+                yield ChatEvent("retrieval", {"mode": "scoped_item", "sources": evidence.sources})
+                people_names = ", ".join(p["display_name"] for p in (detail.get("people") or [])[:8] if p.get("display_name"))
+                lines = [
+                    f"### {detail.get('title') or 'Archive Item'} [S1]",
+                    f"- **Domain**: {detail.get('domain') or '—'} · **Date**: {(detail.get('primary_date') or 'Undated')[:10]}",
+                ]
+                if people_names:
+                    lines.append(f"- **People**: {people_names}")
+                if detail.get("user_notes"):
+                    lines.append(f"- **Notes**: {detail['user_notes']}")
+                if evidence.sources:
+                    snip = re.sub(r"\s+", " ", evidence.sources[0].get("text") or "").strip()[:400]
+                    if snip:
+                        lines.append(f"\n> {snip}")
+                answer = "\n".join(lines)
+                yield ChatEvent("chunk", {"delta": answer})
+                cites, _ = validate_citations(answer, evidence.sources)
+                saved = self.chat_repo.append_message(
+                    sid, role="assistant", content=answer, citations=cites, tool_calls=executed_tools
+                )
+                yield ChatEvent("citations", {"citations": cites, "warning": "Deterministic item summary (no LLM used)."})
+                yield ChatEvent("done", {"finish_reason": "evidence_only", "message_id": saved["id"]})
+                return
+
+        # 0b. On This Day queries -> filter_timeline_and_places(on_this_day=MM-DD)
+        if _ON_THIS_DAY_RE.search(user_msg):
+            from datetime import datetime
+
+            mm_dd = datetime.now().strftime("%m-%d")
+            otd_res = self.tools.filter_timeline_and_places(on_this_day=mm_dd, limit=10)
+            evidence.ingest_tool_result("filter_timeline_and_places", otd_res)
+            tc_rec = {
+                "step": 1,
+                "tool": "filter_timeline_and_places",
+                "arguments": {"on_this_day": mm_dd},
+                "sources_added": len(evidence.sources),
+                "summary": _summarize_tool_result("filter_timeline_and_places", {"on_this_day": mm_dd}, otd_res),
+            }
+            executed_tools.append(tc_rec)
+            yield ChatEvent("tool_call", tc_rec)
+            yield ChatEvent("retrieval", {"mode": "on_this_day", "sources": evidence.sources})
+            lines = [f"### On This Day ({mm_dd})"]
+            fam = otd_res.get("family_events") or []
+            if fam:
+                lines.append("\n**Family Milestones:**")
+                for ev in fam[:6]:
+                    lines.append(f"- **{ev.get('full_name')}** — {ev.get('event_type')} ({ev.get('year') or 'date recorded'})")
+            if evidence.sources:
+                lines.append(f"\n**Archive Memories** ({otd_res.get('total_matching_items', len(evidence.sources))} items across {otd_res.get('distinct_years', 0)} years):")
+                for s in evidence.sources[:8]:
+                    dt = f" · {s['primary_date'][:10]}" if s.get("primary_date") else ""
+                    lines.append(f"- [{s['marker']}] {s['title']}{dt} ({s['domain']})")
+            elif not fam:
+                lines.append("No dated archive items or family milestones were found for this calendar day.")
+            answer = "\n".join(lines)
+            yield ChatEvent("chunk", {"delta": answer})
+            cites, _ = validate_citations(answer, evidence.sources)
+            saved = self.chat_repo.append_message(
+                sid, role="assistant", content=answer, citations=cites, tool_calls=executed_tools
+            )
+            yield ChatEvent("citations", {"citations": cites, "warning": "Deterministic On This Day lookup (no LLM used)."})
+            yield ChatEvent("done", {"finish_reason": "evidence_only", "message_id": saved["id"]})
+            return
+
+        # 0c. Structured Finance queries -> query_finance
+        if (explicit_domain == "Finance" or _FINANCE_INTENT_RE.search(user_msg)) and not _STATS_INTENT_RE.search(user_msg):
+            target_yr = yr_from if (yr_from is not None and yr_from == yr_to) else None
+            if re.search(r"\b(dividend|invest|stock|etf|security|portfolio|brokerage)\b", user_msg, re.IGNORECASE):
+                sec = "investing"
+            elif re.search(r"\b(spend|category|categories|payee|expense|budget)\b", user_msg, re.IGNORECASE):
+                sec = "spending"
+            else:
+                sec = "overview"
+            fin_res = self.tools.query_finance(section=sec, year=target_yr)
+            tc_rec = {
+                "step": 1,
+                "tool": "query_finance",
+                "arguments": {k: v for k, v in {"section": sec, "year": target_yr}.items() if v is not None},
+                "sources_added": 0,
+                "summary": _summarize_tool_result("query_finance", {"section": sec, "year": target_yr}, fin_res),
+            }
+            executed_tools.append(tc_rec)
+            yield ChatEvent("tool_call", tc_rec)
+            yield ChatEvent("retrieval", {"mode": "finance_structured", "sources": []})
+
+            lines = [f"### Finance Summary ({year_label})"]
+            if sec == "investing":
+                kpis = fin_res.get("kpis") or {}
+                lines.append(f"- **Total Dividends**: ${float(kpis.get('total_dividends') or 0):,.2f}")
+                lines.append(f"- **Total Interest**: ${float(kpis.get('total_interest') or 0):,.2f}")
+                top_secs = fin_res.get("top_securities") or []
+                if top_secs:
+                    lines.append("\n**Top Securities:**")
+                    for s_row in top_secs[:8]:
+                        name = s_row.get("security") or s_row.get("name") or "Security"
+                        div = float(s_row.get("dividends") or s_row.get("total_dividends") or 0)
+                        lines.append(f"- **{name}**: ${div:,.2f} dividends")
+            elif sec == "spending":
+                totals = fin_res.get("totals") or {}
+                lines.append(f"- **Total Spending**: ${abs(float(totals.get('spending') or totals.get('total_spending') or 0)):,.2f}")
+                cats = fin_res.get("top_categories") or []
+                if cats:
+                    lines.append("\n**Top Spending Categories:**")
+                    for c_row in cats[:8]:
+                        cname = c_row.get("category") or c_row.get("name") or "Uncategorized"
+                        amt = abs(float(c_row.get("total") or c_row.get("amount") or 0))
+                        lines.append(f"- **{cname}**: ${amt:,.2f}")
+            else:
+                kpis = fin_res.get("kpis") or {}
+                tx_cnt = int(kpis.get("tx_count") or kpis.get("total_transactions") or 0)
+                if tx_cnt == 0:
+                    lines.append("No structured financial transactions are indexed yet. Import Schwab, Mint, Quicken, or Simplifi exports on the Import page.")
+                else:
+                    acct_cnt = kpis.get("account_count") if kpis.get("account_count") is not None else kpis.get("accounts_count", 0)
+                    lines.append(f"- **Transactions**: {tx_cnt:,} across {acct_cnt} accounts")
+                    inflow = kpis.get("total_inflow") if kpis.get("total_inflow") is not None else kpis.get("total_income")
+                    outflow = kpis.get("total_outflow") if kpis.get("total_outflow") is not None else kpis.get("total_spending")
+                    if inflow is not None:
+                        lines.append(f"- **Total Inflow**: ${float(inflow):,.2f}")
+                    if outflow is not None:
+                        lines.append(f"- **Total Outflow**: ${abs(float(outflow)):,.2f}")
+            answer = "\n".join(lines)
+            yield ChatEvent("chunk", {"delta": answer})
+            saved = self.chat_repo.append_message(
+                sid, role="assistant", content=answer, citations=[], tool_calls=executed_tools
+            )
+            yield ChatEvent("citations", {"citations": [], "warning": "Deterministic Finance SQLite query (no LLM used)."})
+            yield ChatEvent("done", {"finish_reason": "evidence_only", "message_id": saved["id"]})
+            return
+
+        # 0d. Structured Personal Health queries -> query_personal_health
+        if (explicit_domain == "Health" or _PERSONAL_HEALTH_INTENT_RE.search(user_msg)) and not _STATS_INTENT_RE.search(user_msg):
+            target_yr = yr_from if (yr_from is not None and yr_from == yr_to) else None
+            if re.search(r"\b(workout|exercise|run|running|cycling|walk|gym)\b", user_msg, re.IGNORECASE):
+                sec = "workouts"
+            elif re.search(r"\b(lab|labs|abnormal|medication|condition|surger|surgical|procedure|immunization|clinical|cholesterol|a1c|glucose)\b", user_msg, re.IGNORECASE):
+                sec = "clinical"
+            else:
+                sec = "overview"
+            abn_only = bool(re.search(r"\babnormal\b", user_msg, re.IGNORECASE))
+            hl_res = self.tools.query_personal_health(section=sec, year=target_yr, abnormal_only=abn_only, limit=15)
+            evidence.ingest_tool_result("query_personal_health", hl_res)
+            tc_rec = {
+                "step": 1,
+                "tool": "query_personal_health",
+                "arguments": {k: v for k, v in {"section": sec, "year": target_yr, "abnormal_only": abn_only or None}.items() if v is not None},
+                "sources_added": len(evidence.sources),
+                "summary": _summarize_tool_result("query_personal_health", {"section": sec, "year": target_yr}, hl_res),
+            }
+            executed_tools.append(tc_rec)
+            yield ChatEvent("tool_call", tc_rec)
+            yield ChatEvent("retrieval", {"mode": "health_structured", "sources": evidence.sources})
+
+            lines = [f"### Personal Health Summary ({year_label})"]
+            if sec == "clinical":
+                recs = hl_res.get("records") or []
+                if not recs:
+                    lines.append("No matching clinical records found in the structured health index.")
+                else:
+                    lines.append(f"Found **{hl_res.get('total', len(recs)):,}** matching clinical records (showing latest {len(recs)}):\n")
+                    for r in recs[:12]:
+                        flag = " **[Abnormal]**" if r.get("is_abnormal") else ""
+                        val = f": {r.get('value')} {r.get('unit') or ''}".strip() if r.get("value") is not None else ""
+                        lines.append(f"- **{(r.get('date') or '')[:10]}** · {r.get('name') or r.get('record_type')}{val}{flag}")
+            elif sec == "workouts":
+                wks = hl_res.get("workouts") or []
+                if not wks:
+                    lines.append("No matching workouts found.")
+                else:
+                    lines.append(f"Found **{hl_res.get('total', len(wks)):,}** workouts (showing latest {len(wks)}):\n")
+                    for w in wks[:12]:
+                        dur = f" · {round(float(w['duration_minutes']))} min" if w.get("duration_minutes") else ""
+                        dist = f" · {float(w['distance_km']):.1f} km" if w.get("distance_km") else ""
+                        lines.append(f"- **{(w.get('date') or '')[:10]}** · {w.get('activity_type') or 'Workout'}{dur}{dist}")
+            else:
+                kpis = hl_res.get("kpis") or {}
+                lines.append(f"- **Biometric Days**: {int(kpis.get('daily_days') or 0):,}")
+                lines.append(f"- **Workouts**: {int(kpis.get('workouts_count') or kpis.get('workouts') or 0):,}")
+                lines.append(f"- **Clinical Records**: {int(kpis.get('clinical_records') or 0):,} ({int(kpis.get('abnormal_labs') or 0):,} abnormal flags)")
+                bio = hl_res.get("biometrics_summary") or {}
+                if bio.get("avg_weight_lb"):
+                    lines.append(f"- **Avg Weight**: {float(bio['avg_weight_lb']):.1f} lb")
+                if bio.get("avg_sleep_hours"):
+                    lines.append(f"- **Avg Sleep**: {float(bio['avg_sleep_hours']):.1f} hrs")
+                if bio.get("avg_steps"):
+                    lines.append(f"- **Avg Daily Steps**: {int(round(float(bio['avg_steps']))):,}")
+            answer = "\n".join(lines)
+            yield ChatEvent("chunk", {"delta": answer})
+            cites, _ = validate_citations(answer, evidence.sources)
+            saved = self.chat_repo.append_message(
+                sid, role="assistant", content=answer, citations=cites, tool_calls=executed_tools
+            )
+            yield ChatEvent("citations", {"citations": cites, "warning": "Deterministic Personal Health SQLite query (no LLM used)."})
+            yield ChatEvent("done", {"finish_reason": "evidence_only", "message_id": saved["id"]})
+            return
+
+        # 0e. Structured Family & Genealogy queries -> query_family_history
+        if (explicit_domain == "Genealogy" or _FAMILY_INTENT_RE.search(user_msg)) and not _STATS_INTENT_RE.search(user_msg):
+            if re.search(r"\b(dna|23andme|heritage|haplogroup|ancestry composition)\b", user_msg, re.IGNORECASE):
+                sec = "heritage"
+            elif re.search(r"\b(migration|places?|roots|where.*from)\b", user_msg, re.IGNORECASE):
+                sec = "places"
+            elif re.search(r"\b(milestone|birthday|anniversary|births?|deaths?)\b", user_msg, re.IGNORECASE):
+                sec = "milestones"
+            else:
+                sec = "overview"
+            fam_res = self.tools.query_family_history(section=sec, limit=20)
+            tc_rec = {
+                "step": 1,
+                "tool": "query_family_history",
+                "arguments": {"section": sec},
+                "sources_added": 0,
+                "summary": _summarize_tool_result("query_family_history", {"section": sec}, fam_res),
+            }
+            executed_tools.append(tc_rec)
+            yield ChatEvent("tool_call", tc_rec)
+            yield ChatEvent("retrieval", {"mode": "family_structured", "sources": []})
+
+            lines = ["### Family & Heritage Summary"]
+            if sec == "places":
+                places = fam_res.get("places") or []
+                if not places:
+                    lines.append("No ancestral places indexed yet.")
+                else:
+                    lines.append(f"Indexed **{fam_res.get('total_places', len(places))}** ancestral places:\n")
+                    for p in places[:12]:
+                        lines.append(f"- **{p.get('place') or p.get('country')}** ({p.get('event_count') or p.get('count') or 1} events)")
+            elif sec == "heritage":
+                regions = fam_res.get("ancestry_regions") or fam_res.get("regions") or []
+                if not regions:
+                    lines.append("No 23andMe DNA heritage records indexed yet.")
+                else:
+                    for r in regions[:12]:
+                        pct = r.get("percentage") or r.get("pct")
+                        lines.append(f"- **{r.get('population') or r.get('name')}**: {pct}%")
+            elif sec == "milestones":
+                evs = fam_res.get("events") or []
+                for e in evs[:12]:
+                    lines.append(f"- **{e.get('date') or e.get('year') or 'Undated'}** · {e.get('title') or e.get('full_name') or e.get('event_type')}")
+            else:
+                kpis = fam_res.get("kpis") or {}
+                lines.append(f"- **Individuals**: {int(kpis.get('individuals') or 0):,} across {int(kpis.get('families') or 0):,} families")
+                lines.append(f"- **Ancestral Places**: {int(kpis.get('places_count') or 0):,}")
+                top_pl = fam_res.get("top_places") or []
+                if top_pl:
+                    lines.append("\n**Top Ancestral Places:**")
+                    for p in top_pl[:6]:
+                        lines.append(f"- {p.get('place') or p.get('country')} ({p.get('count') or p.get('event_count') or 1})")
+            answer = "\n".join(lines)
+            yield ChatEvent("chunk", {"delta": answer})
+            saved = self.chat_repo.append_message(
+                sid, role="assistant", content=answer, citations=[], tool_calls=executed_tools
+            )
+            yield ChatEvent("citations", {"citations": [], "warning": "Deterministic Family & Genealogy SQLite query (no LLM used)."})
+            yield ChatEvent("done", {"finish_reason": "evidence_only", "message_id": saved["id"]})
+            return
 
         # 1. Places / Travel / Where questions -> deterministic filter_timeline_and_places
         if _PLACES_INTENT_RE.search(user_msg):
@@ -608,6 +1083,7 @@ class ChatOrchestrator:
                 "tool": "filter_timeline_and_places",
                 "arguments": {k: v for k, v in tp_args.items() if v is not None},
                 "sources_added": len(evidence.sources),
+                "summary": _summarize_tool_result("filter_timeline_and_places", tp_args, tp_res),
             }
             executed_tools.append(tc_rec)
             yield ChatEvent("tool_call", tc_rec)
@@ -757,10 +1233,12 @@ class ChatOrchestrator:
                 search_q,
                 domain=eff_domain,
                 content_type=eff_ctype,
+                source_platform=explicit_platform,
                 date_from=date_from,
                 date_to=date_to,
                 country=filters.get("country"),
                 tag=filters.get("tag"),
+                person_id=explicit_person_id,
                 limit=8,
             )
             # If soft content-type or soft domain hint was too restrictive, relax softly
@@ -769,10 +1247,12 @@ class ChatOrchestrator:
                     search_q,
                     domain=explicit_domain or soft_domain,
                     content_type=explicit_ctype,
+                    source_platform=explicit_platform,
                     date_from=date_from,
                     date_to=date_to,
                     country=filters.get("country"),
                     tag=filters.get("tag"),
+                    person_id=explicit_person_id,
                     limit=8,
                 )
             if not res.get("hits") and soft_domain:
@@ -780,10 +1260,12 @@ class ChatOrchestrator:
                     search_q,
                     domain=explicit_domain,
                     content_type=explicit_ctype,
+                    source_platform=explicit_platform,
                     date_from=date_from,
                     date_to=date_to,
                     country=filters.get("country"),
                     tag=filters.get("tag"),
+                    person_id=explicit_person_id,
                     limit=8,
                 )
 
@@ -807,12 +1289,15 @@ class ChatOrchestrator:
             executed_tools.append(tc_rec)
             yield ChatEvent("tool_call", tc_rec)
             yield ChatEvent("retrieval", {"mode": res["mode"], "sources": evidence.sources})
-        elif eff_domain or yr_from is not None or yr_to is not None or filters.get("country") or filters.get("tag"):
+        elif eff_domain or explicit_person_id or yr_from is not None or yr_to is not None or filters.get("country") or filters.get("tag"):
             # Structured fallback (e.g. "Summarize my Health records" or "What happened in 2023?")
             tp_args = {
                 "year_from": yr_from,
                 "year_to": yr_to,
                 "domain": eff_domain,
+                "content_type": explicit_ctype,
+                "source_platform": explicit_platform,
+                "person_id": explicit_person_id,
                 "country": filters.get("country"),
                 "tag": filters.get("tag"),
                 "limit": 8,
@@ -824,6 +1309,7 @@ class ChatOrchestrator:
                 "tool": "filter_timeline_and_places",
                 "arguments": {k: v for k, v in tp_args.items() if v is not None},
                 "sources_added": len(evidence.sources),
+                "summary": _summarize_tool_result("filter_timeline_and_places", tp_args, tp_res),
             }
             executed_tools.append(tc_rec)
             yield ChatEvent("tool_call", tc_rec)

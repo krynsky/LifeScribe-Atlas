@@ -22,6 +22,11 @@ def analytics_overview(
     year_to: int | None = None,
     country: str | None = None,
     tag: str | None = None,
+    include_self: bool = False,
+    on_this_day: str | None = Query(default=None, pattern=r"^\d{2}-\d{2}$"),
+    otd_seed: int = Query(default=0, ge=0, le=10000),
+    photo_mode: str = Query(default="recent", pattern="^(recent|random)$"),
+    photo_seed: int = Query(default=0, ge=0, le=10000),
 ) -> dict[str, Any]:
     return request.app.state.runtime.analytics.overview(
         domain=domain,
@@ -31,6 +36,11 @@ def analytics_overview(
         year_to=year_to,
         country=country,
         tag=tag,
+        include_self=include_self,
+        on_this_day=on_this_day,
+        otd_seed=otd_seed,
+        photo_mode=photo_mode,
+        photo_seed=photo_seed,
     )
 
 
@@ -45,6 +55,8 @@ def analytics_timeline(
     year_to: int | None = None,
     country: str | None = None,
     tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
 ) -> dict[str, Any]:
     return request.app.state.runtime.analytics.timeline(
         granularity=granularity,
@@ -55,6 +67,8 @@ def analytics_timeline(
         year_to=year_to,
         country=country,
         tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
     )
 
 
@@ -70,6 +84,13 @@ def analytics_timeline_feed(
     source_platform: str | None = None,
     country: str | None = None,
     tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
+    include_items: bool = True,
+    include_locations: bool = True,
+    include_health: bool = True,
+    include_finance: bool = False,
+    include_family: bool = True,
     sort: str = Query("asc", pattern="^(asc|desc)$"),
     limit: int = Query(500, ge=1, le=2000),
 ) -> dict[str, Any]:
@@ -83,8 +104,89 @@ def analytics_timeline_feed(
         source_platform=source_platform,
         country=country,
         tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
+        include_items=include_items,
+        include_locations=include_locations,
+        include_health=include_health,
+        include_finance=include_finance,
+        include_family=include_family,
         sort=sort,
         limit=limit,
+    )
+
+
+@router.get("/timeline/activity")
+def analytics_timeline_activity(
+    request: Request,
+    year: int | None = Query(default=None, ge=1800, le=2100),
+    domain: str | None = None,
+    content_type: str | None = None,
+    source_platform: str | None = None,
+    country: str | None = None,
+    tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
+) -> dict[str, Any]:
+    return request.app.state.runtime.analytics.timeline_activity(
+        year=year,
+        domain=domain,
+        content_type=content_type,
+        source_platform=source_platform,
+        country=country,
+        tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
+    )
+
+
+@router.get("/timeline/year-review")
+def analytics_timeline_year_review(
+    request: Request,
+    year: int = Query(..., ge=1800, le=2100),
+    domain: str | None = None,
+    content_type: str | None = None,
+    source_platform: str | None = None,
+    country: str | None = None,
+    tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
+) -> dict[str, Any]:
+    return request.app.state.runtime.analytics.timeline_year_review(
+        year=year,
+        domain=domain,
+        content_type=content_type,
+        source_platform=source_platform,
+        country=country,
+        tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
+    )
+
+
+@router.get("/timeline/on-this-day")
+def analytics_timeline_on_this_day(
+    request: Request,
+    month_day: str | None = Query(default=None, pattern=r"^\d{2}-\d{2}$"),
+    domain: str | None = None,
+    content_type: str | None = None,
+    source_platform: str | None = None,
+    country: str | None = None,
+    tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
+    limit_per_year: int = Query(default=12, ge=1, le=50),
+) -> dict[str, Any]:
+    return request.app.state.runtime.analytics.timeline_on_this_day(
+        month_day=month_day,
+        domain=domain,
+        content_type=content_type,
+        source_platform=source_platform,
+        country=country,
+        tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
+        limit_per_year=limit_per_year,
     )
 
 
@@ -98,6 +200,7 @@ def analytics_map(
     request: Request,
     domain: str | None = None,
     content_type: str | None = None,
+    source_platform: str | None = None,
     year_from: int | None = None,
     year_to: int | None = None,
     date_from: str | None = None,
@@ -106,11 +209,14 @@ def analytics_map(
     time_to: str | None = None,
     country: str | None = None,
     tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
     bbox: str | None = None,
 ) -> dict[str, Any]:
     return request.app.state.runtime.analytics.travel_map(
         domain=domain,
         content_type=content_type,
+        source_platform=source_platform,
         year_from=year_from,
         year_to=year_to,
         date_from=date_from,
@@ -119,6 +225,8 @@ def analytics_map(
         time_to=time_to,
         country=country,
         tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
         bbox=bbox,
     )
 
@@ -132,8 +240,11 @@ def analytics_map_detail(
     time_to: str | None = None,
     domain: str | None = None,
     content_type: str | None = None,
+    source_platform: str | None = None,
     country: str | None = None,
     tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
     bbox: str | None = None,
     include_tracks: bool = True,
     max_events: int = Query(2000, ge=1, le=5000),
@@ -146,12 +257,29 @@ def analytics_map_detail(
         time_to=time_to,
         domain=domain,
         content_type=content_type,
+        source_platform=source_platform,
         country=country,
         tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
         bbox=bbox,
         include_tracks=include_tracks,
         max_events=max_events,
         max_track_points=max_track_points,
+    )
+
+
+@router.get("/map/trips")
+def analytics_map_trips(
+    request: Request,
+    year: int | None = None,
+    category: str | None = Query(default=None, pattern="^(all|international|domestic|day_trip)$"),
+    min_distance_km: float = Query(90.0, ge=10.0, le=1000.0),
+) -> dict[str, Any]:
+    return request.app.state.runtime.analytics.map_trips(
+        year=year,
+        category=category,
+        min_distance_km=min_distance_km,
     )
 
 
@@ -173,7 +301,9 @@ def analytics_domains(
     year_to: int | None = None,
     country: str | None = None,
     tag: str | None = None,
-    metric: str = Query("items", pattern="^(items|words|bytes)$"),
+    person_id: str | None = None,
+    concept_id: str | None = None,
+    metric: str = Query("items", pattern="^(items|words|bytes|records)$"),
 ) -> dict[str, Any]:
     return request.app.state.runtime.analytics.domains_breakdown(
         domain=domain,
@@ -183,6 +313,8 @@ def analytics_domains(
         year_to=year_to,
         country=country,
         tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
         metric=metric,
     )
 
@@ -219,6 +351,10 @@ def analytics_mentions(
     year_to: int | None = None,
     country: str | None = None,
     tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
+    include_self: bool = False,
+    canonical_only: bool = False,
     limit: int = Query(25, ge=1, le=100),
 ) -> dict[str, Any]:
     return request.app.state.runtime.analytics.top_mentions(
@@ -229,5 +365,9 @@ def analytics_mentions(
         year_to=year_to,
         country=country,
         tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
+        include_self=include_self,
+        canonical_only=canonical_only,
         limit=limit,
     )

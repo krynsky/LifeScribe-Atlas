@@ -111,6 +111,10 @@ class AppRuntime:
             self.hybrid,
             items_repo=self.items,
             analytics_repo=self.analytics,
+            finance_repo=self.finance,
+            health_repo=self.health,
+            genealogy_repo=self.genealogy,
+            people_repo=self.people,
         )
         self.orchestrator = ChatOrchestrator(
             chat_repo=self.chat_repo,

@@ -20,12 +20,16 @@ def health_workouts(
     request: Request,
     year: int | None = Query(default=None),
     activity_type: str = Query(default=""),
+    q: str = Query(default=""),
     limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
 ):
     return request.app.state.runtime.health.get_workouts(
         year=year,
         activity_type=activity_type,
+        q=q,
         limit=limit,
+        offset=offset,
     )
 
 
@@ -34,14 +38,20 @@ def health_clinical(
     request: Request,
     record_type: str = Query(default=""),
     q: str = Query(default=""),
+    provider: str = Query(default=""),
+    abnormal_only: bool = Query(default=False),
     year: int | None = Query(default=None),
     limit: int = Query(default=300, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
 ):
     return request.app.state.runtime.health.get_clinical(
         record_type=record_type,
         q=q,
+        provider=provider,
+        abnormal_only=abnormal_only,
         year=year,
         limit=limit,
+        offset=offset,
     )
 
 

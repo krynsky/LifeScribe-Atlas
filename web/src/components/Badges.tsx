@@ -7,7 +7,7 @@ const DOMAIN_COLORS: Record<string, string> = {
   Location: 'bg-sky-50 text-sky-800 border-sky-200',
   Media: 'bg-amber-50 text-amber-800 border-amber-200',
   Websites: 'bg-violet-50 text-violet-800 border-violet-200',
-  Work: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  Work: 'bg-slate-100 text-slate-800 border-slate-300',
   Communication: 'bg-cyan-50 text-cyan-800 border-cyan-200',
   Knowledge: 'bg-teal-50 text-teal-800 border-teal-200',
   Bookmarks: 'bg-orange-50 text-orange-800 border-orange-200',
