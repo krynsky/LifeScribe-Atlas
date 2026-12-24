@@ -329,3 +329,200 @@ def test_chat_tool_calling_fallback_rag_citations_ai_triage_and_mcp(
             assert "kaiser_dental_invoice" in str(res_det)
 
         asyncio.run(_verify_mcp())
+
+
+def test_unsloth_no_model_loaded_auto_loads_and_surfaces_real_http_400_detail(tmp_path: Path) -> None:
+    state = {"loaded": False, "load_calls": 0, "allow_auto_load": True}
+
+    def _mock_unsloth(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "unsloth/gemma-4-26B-A4B-it-GGUF",
+                            "loaded": state["loaded"],
+                            "status": {"value": "loaded" if state["loaded"] else "unloaded"},
+                        }
+                    ]
+                },
+            )
+        if request.url.path.endswith("/load"):
+            state["load_calls"] += 1
+            body = json.loads(request.content.decode("utf-8"))
+            assert body["model_path"] == "unsloth/gemma-4-26B-A4B-it-GGUF"
+            if state["allow_auto_load"]:
+                state["loaded"] = True
+                return httpx.Response(200, json={"status": "loaded"})
+            return httpx.Response(401, json={"error": {"message": "Unauthorized"}})
+        if request.url.path.endswith("/chat/completions"):
+            if not state["loaded"]:
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": (
+                                "No model loaded. Call POST /models/load first. "
+                                "Or enable Model auto-switch (Settings > API) to load a requested model automatically."
+                            ),
+                            "type": "invalid_request_error",
+                        }
+                    },
+                )
+            body = json.loads(request.content.decode("utf-8"))
+            if body.get("stream"):
+                sse_body = (
+                    'data: {"choices":[{"delta":{"content":"Loaded and answered."}}]}\n\n'
+                    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                    "data: [DONE]\n\n"
+                )
+                return httpx.Response(200, text=sse_body, headers={"content-type": "text/event-stream"})
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {"message": {"role": "assistant", "content": "Loaded and answered."}, "finish_reason": "stop"}
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    app = create_app(data_dir=tmp_path / "data", enable_watcher=False)
+    app.state.runtime.llm._transport = httpx.MockTransport(_mock_unsloth)
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/llm/providers",
+            headers=HEADERS,
+            json={
+                "display_name": "Unsloth Studio",
+                "provider": "unsloth",
+                "base_url": "http://127.0.0.1:8888/v1",
+                "model": "unsloth/gemma-4-26B-A4B-it-GGUF",
+                "allow_lan": True,
+                "allow_cloud": False,
+                "enable_tool_calling": True,
+                "set_active": True,
+            },
+        ).json()
+        pid = created["id"]
+
+        # 1. Probe reports loaded_models=[] before loading
+        probe = client.get(f"/api/llm/providers/{pid}/models").json()
+        assert probe["online"] is True
+        assert probe["loaded_models"] == []
+
+        # 2. When /load fails (e.g. auth required), error detail surfaces verbatim (not bare HTTP 400)
+        state["allow_auto_load"] = False
+        r_err = client.post(
+            "/api/chat/send",
+            headers=HEADERS,
+            json={"message": "Find my lifestream blog post"},
+        )
+        assert r_err.status_code == 200
+        evs_err = _parse_sse(r_err.text)
+        err_events = [d for ev, d in evs_err if ev == "error"]
+        assert len(err_events) == 1
+        assert "No model loaded" in err_events[0]["detail"]
+        assert "Model auto-switch" in err_events[0]["detail"]
+        assert state["load_calls"] == 1
+
+        # 3. When /load succeeds, Atlas auto-loads the model and completes seamlessly
+        state["allow_auto_load"] = True
+        res = asyncio.run(
+            app.state.runtime.llm.complete(
+                [{"role": "user", "content": "Hello"}],
+                model="unsloth/gemma-4-26B-A4B-it-GGUF",
+            )
+        )
+        assert res["content"] == "Loaded and answered."
+        assert state["loaded"] is True
+        assert state["load_calls"] == 2
+
+        probe_after = client.get(f"/api/llm/providers/{pid}/models").json()
+        assert probe_after["loaded_models"] == ["unsloth/gemma-4-26B-A4B-it-GGUF"]
+
+
+def test_transient_502_local_crash_auto_recovers_and_deduplicates_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = {"completions": 0, "probes": 0}
+    seen_roles: list[list[str]] = []
+
+    async def _fast_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("lifescribe.llm.client.asyncio.sleep", _fast_sleep)
+
+    def _mock_crash_then_recover(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            calls["probes"] += 1
+            ready = calls["probes"] >= 2
+            return httpx.Response(
+                200,
+                json={"data": [{"id": "unsloth/gemma-4-26B-A4B-it-GGUF", "loaded": ready}]},
+            )
+        if request.url.path.endswith("/chat/completions"):
+            calls["completions"] += 1
+            body = json.loads(request.content.decode("utf-8"))
+            seen_roles.append([m["role"] for m in body["messages"]])
+            if calls["completions"] == 1:
+                return httpx.Response(
+                    502,
+                    json={
+                        "error": {
+                            "message": "Lost connection to the model server. It may have crashed -- try reloading the model."
+                        }
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {"message": {"role": "assistant", "content": "Recovered after reload."}, "finish_reason": "stop"}
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    app = create_app(data_dir=tmp_path / "data", enable_watcher=False)
+    app.state.runtime.llm._transport = httpx.MockTransport(_mock_crash_then_recover)
+
+    with TestClient(app) as client:
+        client.post(
+            "/api/llm/providers",
+            headers=HEADERS,
+            json={
+                "display_name": "Unsloth Studio",
+                "provider": "unsloth",
+                "base_url": "http://127.0.0.1:8888/v1",
+                "model": "unsloth/gemma-4-26B-A4B-it-GGUF",
+                "allow_lan": True,
+                "allow_cloud": False,
+                "enable_tool_calling": True,
+                "set_active": True,
+            },
+        )
+        # 1. Transient 502 triggers probe + automatic retry once Unsloth Studio finishes reloading
+        res = asyncio.run(
+            app.state.runtime.llm.complete(
+                [{"role": "user", "content": "Related posts?"}],
+                model="unsloth/gemma-4-26B-A4B-it-GGUF",
+            )
+        )
+        assert res["content"] == "Recovered after reload."
+        assert calls["completions"] == 2
+        assert calls["probes"] == 2
+
+        # 2. Retrying an identical unanswered user message in the same session does not duplicate it
+        sess = app.state.runtime.chat_repo.create_session(title="Retry test", provider_id="unsloth", model="unsloth/gemma-4-26B-A4B-it-GGUF")
+        app.state.runtime.chat_repo.append_message(sess["id"], role="user", content="Same question")
+        r_retry = client.post(
+            "/api/chat/send",
+            headers=HEADERS,
+            json={"session_id": sess["id"], "message": "Same question"},
+        )
+        assert r_retry.status_code == 200
+        updated = app.state.runtime.chat_repo.get_session(sess["id"])
+        user_msgs = [m for m in updated["messages"] if m["role"] == "user"]
+        assert len(user_msgs) == 1
+        assert seen_roles[-1] == ["system", "user"]

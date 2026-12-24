@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -50,6 +52,60 @@ class LLMClientError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
         self.body = body
+
+
+def _extract_error_detail(raw_body: str) -> str:
+    """Extract a concise human-readable message from an OpenAI-compatible HTTP error body."""
+    text = (raw_body or "").strip()
+    if not text:
+        return ""
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        err = parsed.get("error")
+        if isinstance(err, dict):
+            msg = err.get("message") or err.get("detail")
+            if isinstance(msg, str) and msg.strip():
+                return msg.strip()[:400]
+        elif isinstance(err, str) and err.strip():
+            return err.strip()[:400]
+        for key in ("detail", "message"):
+            val = parsed.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()[:400]
+    return " ".join(text.split())[:300]
+
+
+def _format_http_error(status_code: int, raw_body: str) -> str:
+    detail = _extract_error_detail(raw_body)
+    if detail:
+        return f"Model server returned HTTP {status_code}: {detail}"
+    return f"Model server returned HTTP {status_code}"
+
+
+def _is_no_model_loaded_error(status_code: int, raw_body: str) -> bool:
+    if status_code != 400:
+        return False
+    low = (raw_body or "").lower()
+    return "no model loaded" in low and ("/models/load" in low or "auto-switch" in low)
+
+
+def _is_transient_local_reload_error(status_code: int, raw_body: str) -> bool:
+    if status_code not in (502, 503):
+        return False
+    low = (raw_body or "").lower()
+    return any(
+        needle in low
+        for needle in (
+            "lost connection to the model server",
+            "may have crashed",
+            "reloading",
+            "loading model",
+            "model is loading",
+        )
+    )
 
 
 @dataclass
@@ -379,12 +435,31 @@ class LLMClient:
                 payload = resp.json()
             raw_models = payload.get("data", []) if isinstance(payload, dict) else []
             models = sorted({str(m["id"]) for m in raw_models if isinstance(m, dict) and m.get("id")})
+            reports_load_state = any(
+                isinstance(m, dict) and ("loaded" in m or isinstance(m.get("status"), dict))
+                for m in raw_models
+            )
+            loaded_models: list[str] | None = None
+            if reports_load_state:
+                loaded_models = sorted(
+                    {
+                        str(m["id"])
+                        for m in raw_models
+                        if isinstance(m, dict)
+                        and m.get("id")
+                        and (
+                            m.get("loaded") is True
+                            or (isinstance(m.get("status"), dict) and m["status"].get("value") == "loaded")
+                        )
+                    }
+                )
             return {
                 "provider_id": provider_id,
                 "ok": True,
                 "online": True,
                 "locality": ep.locality,
                 "models": models,
+                "loaded_models": loaded_models,
                 "error": None,
             }
         except (httpx.HTTPError, ValueError) as exc:
@@ -484,6 +559,85 @@ class LLMClient:
             "message": f"Connected ({ep.locality}) — found {len(models)} model(s).",
         }
 
+    async def _try_auto_load_model(
+        self,
+        ep: ValidatedEndpoint,
+        use_model: str,
+        provider_id: str | None = None,
+    ) -> bool:
+        """Attempt to auto-load an unloaded model on a local Unsloth Studio server (POST /v1/load)."""
+        if ep.locality not in ("loopback", "lan") or not use_model:
+            return False
+        logger.info("Local model server reported no model loaded; attempting POST %s/load for %s", ep.base_url, use_model)
+        try:
+            async with self._make_async_client(timeout=180.0) as load_client:
+                resp = await load_client.post(
+                    f"{ep.base_url}/load",
+                    headers=self._headers(provider_id=provider_id),
+                    json={"model_path": use_model, "use_saved_settings": True},
+                )
+            if 200 <= resp.status_code < 300:
+                logger.info("Auto-loaded model %s via %s/load", use_model, ep.base_url)
+                return True
+            logger.warning(
+                "Auto-load via %s/load failed with HTTP %s: %s",
+                ep.base_url,
+                resp.status_code,
+                resp.text[:300],
+            )
+            return False
+        except httpx.HTTPError as exc:
+            logger.warning("Auto-load via %s/load errored (%s): %s", ep.base_url, type(exc).__name__, exc)
+            return False
+
+    async def _wait_for_local_model_ready(
+        self,
+        ep: ValidatedEndpoint,
+        use_model: str,
+        provider_id: str | None = None,
+        *,
+        initial_delay_s: float = 2.0,
+        max_wait_s: float = 25.0,
+        poll_interval_s: float = 1.0,
+    ) -> bool:
+        """Wait briefly for a local model server (e.g. Unsloth Studio) to finish auto-reloading after a 502/503 crash."""
+        if ep.locality not in ("loopback", "lan"):
+            return False
+        logger.info("Local model server returned transient 502/503; waiting for auto-reload of %s", use_model)
+        if initial_delay_s > 0:
+            await asyncio.sleep(initial_delay_s)
+        deadline = time.monotonic() + max_wait_s
+        while True:
+            try:
+                async with self._make_async_client(timeout=5.0) as probe_client:
+                    resp = await probe_client.get(
+                        f"{ep.base_url}/models",
+                        headers=self._headers(provider_id=provider_id),
+                    )
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    raw_models = payload.get("data", []) if isinstance(payload, dict) else []
+                    reports_load = any(
+                        isinstance(m, dict) and ("loaded" in m or isinstance(m.get("status"), dict))
+                        for m in raw_models
+                    )
+                    if not reports_load:
+                        return True
+                    for m in raw_models:
+                        if not isinstance(m, dict):
+                            continue
+                        is_loaded = m.get("loaded") is True or (
+                            isinstance(m.get("status"), dict) and m["status"].get("value") == "loaded"
+                        )
+                        if is_loaded and (not use_model or str(m.get("id") or "") == use_model):
+                            logger.info("Local model %s is loaded and ready after reload", use_model)
+                            return True
+            except (httpx.HTTPError, ValueError):
+                pass
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(poll_interval_s)
+
     async def complete(
         self,
         messages: list[dict[str, Any]],
@@ -522,9 +676,30 @@ class LLMClient:
             except httpx.HTTPError as exc:
                 raise LLMClientError(f"Model request failed ({type(exc).__name__}): {exc}") from None
 
+            if _is_no_model_loaded_error(resp.status_code, resp.text):
+                if await self._try_auto_load_model(ep, use_model, provider_id=provider_id):
+                    try:
+                        resp = await client.post(
+                            f"{ep.base_url}/chat/completions",
+                            headers=self._headers(provider_id=provider_id),
+                            json=payload,
+                        )
+                    except httpx.HTTPError as exc:
+                        raise LLMClientError(f"Model request failed ({type(exc).__name__}): {exc}") from None
+            elif _is_transient_local_reload_error(resp.status_code, resp.text):
+                if await self._wait_for_local_model_ready(ep, use_model, provider_id=provider_id):
+                    try:
+                        resp = await client.post(
+                            f"{ep.base_url}/chat/completions",
+                            headers=self._headers(provider_id=provider_id),
+                            json=payload,
+                        )
+                    except httpx.HTTPError as exc:
+                        raise LLMClientError(f"Model request failed ({type(exc).__name__}): {exc}") from None
+
         if resp.status_code >= 400:
             raise LLMClientError(
-                f"Model server returned HTTP {resp.status_code}",
+                _format_http_error(resp.status_code, resp.text),
                 status_code=resp.status_code,
                 body=resp.text[:1000],
             )
@@ -566,46 +741,59 @@ class LLMClient:
             "stream": True,
         }
 
+        attempted_auto_load = False
+        attempted_reload_retry = False
         async with self._make_async_client(timeout=120.0) as client:
-            try:
-                async with client.stream(
-                    "POST",
-                    f"{ep.base_url}/chat/completions",
-                    headers=self._headers(accept_sse=True, provider_id=provider_id),
-                    json=payload,
-                ) as resp:
-                    if resp.status_code >= 400:
-                        raw = await resp.aread()
-                        raise LLMClientError(
-                            f"Model server returned HTTP {resp.status_code}",
-                            status_code=resp.status_code,
-                            body=raw.decode("utf-8", errors="replace")[:1000],
-                        )
-                    async for line in resp.aiter_lines():
-                        if not line or not line.startswith("data:"):
-                            continue
-                        data_str = line[5:].strip()
-                        if data_str == "[DONE]":
-                            return
-                        try:
-                            obj = json.loads(data_str)
-                        except json.JSONDecodeError:
-                            continue
-                        choices = obj.get("choices") or []
-                        if not choices:
-                            continue
-                        ch = choices[0]
-                        delta_obj = ch.get("delta") or {}
-                        content = delta_obj.get("content") or ""
-                        reasoning = delta_obj.get("reasoning_content") or delta_obj.get("reasoning") or ""
-                        tool_calls = delta_obj.get("tool_calls") or []
-                        finish_reason = ch.get("finish_reason")
-                        if content or reasoning or tool_calls or finish_reason:
-                            yield StreamDelta(
-                                content=content,
-                                reasoning=reasoning,
-                                tool_calls=tool_calls,
-                                finish_reason=finish_reason,
+            while True:
+                try:
+                    async with client.stream(
+                        "POST",
+                        f"{ep.base_url}/chat/completions",
+                        headers=self._headers(accept_sse=True, provider_id=provider_id),
+                        json=payload,
+                    ) as resp:
+                        if resp.status_code >= 400:
+                            raw = await resp.aread()
+                            body_text = raw.decode("utf-8", errors="replace")[:1000]
+                            if not attempted_auto_load and _is_no_model_loaded_error(resp.status_code, body_text):
+                                attempted_auto_load = True
+                                if await self._try_auto_load_model(ep, use_model, provider_id=provider_id):
+                                    continue
+                            if not attempted_reload_retry and _is_transient_local_reload_error(resp.status_code, body_text):
+                                attempted_reload_retry = True
+                                if await self._wait_for_local_model_ready(ep, use_model, provider_id=provider_id):
+                                    continue
+                            raise LLMClientError(
+                                _format_http_error(resp.status_code, body_text),
+                                status_code=resp.status_code,
+                                body=body_text,
                             )
-            except httpx.HTTPError as exc:
-                raise LLMClientError(f"Streaming request failed ({type(exc).__name__}): {exc}") from None
+                        async for line in resp.aiter_lines():
+                            if not line or not line.startswith("data:"):
+                                continue
+                            data_str = line[5:].strip()
+                            if data_str == "[DONE]":
+                                return
+                            try:
+                                obj = json.loads(data_str)
+                            except json.JSONDecodeError:
+                                continue
+                            choices = obj.get("choices") or []
+                            if not choices:
+                                continue
+                            ch = choices[0]
+                            delta_obj = ch.get("delta") or {}
+                            content = delta_obj.get("content") or ""
+                            reasoning = delta_obj.get("reasoning_content") or delta_obj.get("reasoning") or ""
+                            tool_calls = delta_obj.get("tool_calls") or []
+                            finish_reason = ch.get("finish_reason")
+                            if content or reasoning or tool_calls or finish_reason:
+                                yield StreamDelta(
+                                    content=content,
+                                    reasoning=reasoning,
+                                    tool_calls=tool_calls,
+                                    finish_reason=finish_reason,
+                                )
+                        return
+                except httpx.HTTPError as exc:
+                    raise LLMClientError(f"Streaming request failed ({type(exc).__name__}): {exc}") from None

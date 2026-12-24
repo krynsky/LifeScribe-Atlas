@@ -120,6 +120,22 @@ LifeScribe Atlas indexes your files **in place** without copying your original a
 
 - **Browser Drag-and-Drop Uploads** are also available on the Import page for one-off files; these are stored in `<data_dir>/uploads/` as managed uploads.
 
+### Supported Data Sources & Extractors
+LifeScribe Atlas currently includes **37 dedicated extractors** (plus 1 fallback inventory recorder) supporting **57 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance. Unzip downloaded archive bundles into a folder and register it on the **Import** page — Atlas detects each format automatically:
+
+| Category | Extractors | Supported Data Sources / Formats |
+| :--- | ---: | :--- |
+| **Health & Clinical** | 9 | Google Health Takeout, FHIR JSON, Google Health Coach Chat, Oura, Withings, Wyze Scale, C-CDA Medical Records (XML), 23andMe Health, Clinical PDFs |
+| **Finance** | 5 | Quicken (`.qif`), Mint CSV, Simplifi CSV, Charles Schwab CSV, Vanguard CSV |
+| **Messaging, Email & Calls** | 7 | Outlook `.pst`, Outlook `.msg`, Google Voice (SMS, calls & voicemail MP3s), SMS Backup & Restore XML, OPML / generic SMS XML, Trillian chat logs, Legacy ICQ logs |
+| **Social Media, Blogs & Web** | 5 | Instagram & Threads exports (with cross-post dedup), Facebook exports, Twitter/X archives, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML |
+| **Photos, Video & Transcripts** | 3 | Photos (EXIF, GPS, XMP, MWG-RS face tags), Videos (QuickTime/EXIF metadata), Transcripts (`.srt`, `.vtt`, `.txt` sidecars) |
+| **Location & Maps** | 2 | Google Timeline / Location History JSON, KML location files |
+| **Documents & Diagrams** | 3 | Text & Office (`.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.xml`, `.html`, `.url`, `.pdf`, `.docx`, `.xlsx`, `.xls`, `.pptx`, `.eml`), Microsoft Visio (`.vsdx`), Balsamiq (`.bmpr`) |
+| **Contacts & Genealogy** | 3 | GEDCOM (`.ged`) family trees (+ 23andMe Ancestry), Google Contacts CSV, vCard (`.vcf`) |
+
+*(Legacy binaries such as `.qdf`, `.qdt`, `.doc`, `.ppt`, `.mdb`, `.accdb`, `.wpd`, `.pub`, `.qxd`, and `.snag` are never silently skipped — they are cataloged in **Data Audit** with conversion guidance.)*
+
 ### Folder Sources vs. Single-File Sources
 - **Use a Consolidated Folder Source** when every file/subfolder inside is clean and meant to be indexed (e.g., `D:\My Data\Archive\Messengers`, `D:\My Data\Archive\Contacts`, `D:\My Data\Archive\Genealogy\23andMe - Ancestry - 2026-12-18`).
 - **Use a Single-File Source** when a folder contains legacy or unready files you do **not** want indexed yet (e.g., registering only `MyHeritage - Family Tree - 1785 to 2022.ged` inside `D:\My Data\Archive\Genealogy\`).

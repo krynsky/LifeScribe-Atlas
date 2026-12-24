@@ -95,16 +95,21 @@ LifeScribe Atlas organizes your personal digital footprint into two main sidebar
 
 ## 📦 Supported Formats & Data Sources
 
-Self-contained extractors under `backend/src/lifescribe/extractors/` handle:
+LifeScribe Atlas includes **37 dedicated extractors** (plus 1 fallback inventory recorder) under `backend/src/lifescribe/extractors/` supporting **57 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance:
 
-- **Text, Documents & Email:** `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.xml`, `.html`, `.url`, `.pdf`, `.docx`, `.xlsx`, `.xls`, `.pptx`, `.eml`, `.msg`, Outlook `.pst`, Visio `.vsdx`, Balsamiq `.bmpr`
-- **Messaging, Calls & Contacts:** SMS Backup & Restore XML, Google Voice (distinct `sms_log`, `call_log`, and `voicemail` items with in-place MP3 streaming), Trillian chat logs, legacy ICQ logs, Google Contacts CSV, vCard `.vcf`
-- **Social Media & Web:** Instagram & Threads exports (with automatic SHA-256 cross-post deduplication), Facebook exports, Twitter/X archives, WordPress WXR XML, Netscape/Firefox/Delicious bookmarks HTML, OPML
-- **Photos, Video, Audio & Location:** Photo EXIF/GPS/XMP/MWG-RS face tags, video metadata (via optional `exiftool`), audio inventory & local transcription, `.srt`/`.vtt`/`.txt` transcript sidecars, Google Timeline / Location History JSON, and KML
-- **Genealogy & DNA:** GEDCOM `.ged` family trees (with cached portrait resolution) and 23andMe Ancestry exports
-- **Finance:** Quicken `.qif`, Mint CSV, Simplifi CSV, Charles Schwab CSV, and Vanguard CSV (plus inventory guidance for legacy Quicken `.qdf`/`.qdt` files)
-- **Health & Clinical:** Google Health Takeout, FHIR JSON, C-CDA XML medical records, Clinical PDFs, Google Health Coach chat, Oura, Withings, Wyze Scale, and 23andMe Health exports
-- **Offline Geocoding:** Bundled country polygons (`countries.geojson`) and offline city/region resolution (`geonamescache`)
+| Category | Extractors | Supported Data Sources / Formats |
+|---|---:|---|
+| **Health & Clinical** | 9 | Google Health Takeout, FHIR JSON, Google Health Coach Chat, Oura, Withings, Wyze Scale, C-CDA Medical Records (XML), 23andMe Health, Clinical PDFs |
+| **Finance** | 5 | Quicken (`.qif`), Mint CSV, Simplifi CSV, Charles Schwab CSV, Vanguard CSV |
+| **Messaging, Email & Calls** | 7 | Outlook `.pst`, Outlook `.msg`, Google Voice (distinct `sms_log`, `call_log`, and `voicemail` with in-place MP3 streaming), SMS Backup & Restore XML, OPML / generic SMS XML, Trillian chat logs, Legacy ICQ logs |
+| **Social Media, Blogs & Web** | 5 | Instagram & Threads exports (with automatic SHA-256 cross-post deduplication), Facebook exports, Twitter/X archives, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML |
+| **Photos, Video & Transcripts** | 3 | Photos (EXIF, GPS, XMP, MWG-RS face tags), Videos (QuickTime/EXIF metadata via optional `exiftool`), Transcripts (`.srt`, `.vtt`, `.txt` sidecars) |
+| **Location & Maps** | 2 | Google Timeline / Location History JSON, KML location tracks |
+| **Documents & Diagrams** | 3 | Text & Office (`.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.xml`, `.html`, `.url`, `.pdf`, `.docx`, `.xlsx`, `.xls`, `.pptx`, `.eml`), Microsoft Visio (`.vsdx`), Balsamiq (`.bmpr`) |
+| **Contacts & Genealogy** | 3 | GEDCOM (`.ged`) family trees (with cached portrait resolution & 23andMe Ancestry), Google Contacts CSV, vCard (`.vcf`) |
+
+- **Offline Geocoding:** Bundled country polygons (`countries.geojson`) and offline city/region resolution (`geonamescache`) — zero external geocoding API calls.
+- **Audio & Legacy Binaries (Inventory-Only):** Audio files (`.flac`, `.m4a`, `.mp3`, `.ogg`, `.wav`, etc.) are inventoried with metadata and support optional local Whisper transcription. Legacy binaries (`.qdf`, `.qdt`, `.doc`, `.ppt`, `.mdb`, `.accdb`, `.wpd`, `.pub`, `.qxd`, `.snag`, etc.) are cataloged in **Data Audit** with conversion guidance.
 
 ---
 

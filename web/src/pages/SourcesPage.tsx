@@ -511,7 +511,7 @@ export function SourcesPage() {
                 Supported File Types &amp; Platform Data Imports
               </div>
               <div className="text-xs text-stone-500">
-                Documents, Office, Email, Photos (EXIF/XMP/MWG-RS), Video/Audio, Transcripts, and Facebook / X / Google Timeline / WordPress exports
+                37 dedicated extractors · 57 indexed file extensions · Health, Finance, Messaging, Social, Media, Maps, Documents &amp; Genealogy
               </div>
             </div>
           </div>
@@ -532,44 +532,79 @@ export function SourcesPage() {
           <div className="border-t border-stone-200 px-5 py-4 text-xs text-stone-600">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3.5">
-                <div className="font-semibold text-stone-900">Structured Platform &amp; Data Imports (Auto-Detected)</div>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="font-semibold text-stone-900">Supported Data Sources &amp; Extractors (Auto-Detected)</div>
+                  <span className="text-[11px] font-medium text-teal-700">37 extractors · 57 extensions</span>
+                </div>
                 <p className="mt-1 text-[11px] text-stone-500">
-                  Unzip downloaded archive bundles into a folder and add it above — LifeScribe detects these automatically:
+                  Unzip downloaded archive bundles into a folder and add it above — LifeScribe detects each format automatically:
                 </p>
-                <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px]">
-                  <li>
-                    <strong>Instagram &amp; Threads Export JSON:</strong> <code className="font-mono">posts_1.json</code>,{' '}
-                    <code className="font-mono">stories.json</code>, <code className="font-mono">reels.json</code>,{' '}
-                    <code className="font-mono">post_comments_1.json</code>, <code className="font-mono">threads_and_replies.json</code>, and DM{' '}
-                    <code className="font-mono">message_*.json</code> (repairs UTF-8 mojibake, attaches Reel <code className="font-mono">.srt</code> subtitles, and enriches media photos/videos with original dates, captions &amp; GPS)
-                  </li>
-                  <li>
-                    <strong>Facebook Takeout JSON:</strong> <code className="font-mono">your_posts_*.json</code>,{' '}
-                    <code className="font-mono">comments.json</code>, Messenger{' '}
-                    <code className="font-mono">message_*.json</code> (repairs UTF-8 mojibake, extracts participants &amp; check-in GPS)
-                  </li>
-                  <li>
-                    <strong>X / Twitter Archive:</strong> Modern <code className="font-mono">tweets.js</code>/<code className="font-mono">like.js</code>{' '}
-                    and legacy 2013 <code className="font-mono">Grailbird.data.tweets_*.js</code> (dates, hashtags, @mentions &amp; geotags)
-                  </li>
-                  <li>
-                    <strong>Google Location History / Timeline &amp; Latitude:</strong> <code className="font-mono">Records.json</code>,{' '}
-                    <code className="font-mono">YYYY_MONTH.json</code>, <code className="font-mono">Timeline.json</code>, and <code className="font-mono">.kml</code> tracks
-                  </li>
-                  <li>
-                    <strong>WordPress WXR:</strong> <code className="font-mono">.xml</code> exports (split into individual posts with dates, categories &amp; tags)
-                  </li>
-                  <li>
-                    <strong>Outlook &amp; Messaging Archives:</strong> <code className="font-mono">.pst</code>,{' '}
-                    <code className="font-mono">.ost</code>, standalone <code className="font-mono">.msg</code>,{' '}
-                    legacy ICQ 98a–2000b (<code className="font-mono">.dat</code>, <code className="font-mono">.idx</code>, <code className="font-mono">.uin</code>), and Trillian <code className="font-mono">.log</code> chat logs
-                  </li>
-                  <li>
-                    <strong>Bookmarks, Outliners, Finance, Contacts &amp; Genealogy:</strong> Netscape Bookmarks{' '}
-                    <code className="font-mono">.html</code>, Workflowy <code className="font-mono">.opml</code>, Quicken <code className="font-mono">.qif</code>,{' '}
-                    Mint / Simplifi / Charles Schwab <code className="font-mono">.csv</code>, vCard <code className="font-mono">.vcf</code>, SMS Backup <code className="font-mono">.xml</code>, GEDCOM <code className="font-mono">.ged</code>
-                  </li>
-                </ul>
+                <div className="mt-2.5 overflow-x-auto rounded-lg border border-stone-200 bg-white">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <thead>
+                      <tr className="border-b border-stone-200 bg-stone-50 text-stone-600">
+                        <th className="px-2.5 py-1.5 font-semibold">Category</th>
+                        <th className="px-2 py-1.5 text-right font-semibold">Count</th>
+                        <th className="px-2.5 py-1.5 font-semibold">Supported Data Sources / Formats</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100 align-top text-stone-700">
+                      {[
+                        {
+                          category: 'Health & Clinical',
+                          count: 9,
+                          sources:
+                            'Google Health Takeout, FHIR JSON, Google Health Coach Chat, Oura, Withings, Wyze Scale, C-CDA Medical Records (XML), 23andMe Health, Clinical PDFs',
+                        },
+                        {
+                          category: 'Finance',
+                          count: 5,
+                          sources: 'Quicken (.qif), Mint CSV, Simplifi CSV, Charles Schwab CSV, Vanguard CSV',
+                        },
+                        {
+                          category: 'Messaging, Email & Calls',
+                          count: 7,
+                          sources:
+                            'Outlook .pst, Outlook .msg, Google Voice (SMS, calls & voicemail MP3s), SMS Backup & Restore XML, OPML / generic SMS XML, Trillian chat logs, Legacy ICQ logs',
+                        },
+                        {
+                          category: 'Social Media, Blogs & Web',
+                          count: 5,
+                          sources:
+                            'Instagram & Threads exports (with cross-post dedup), Facebook exports, Twitter/X archives, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML',
+                        },
+                        {
+                          category: 'Photos, Video & Transcripts',
+                          count: 3,
+                          sources:
+                            'Photos (EXIF, GPS, XMP, MWG-RS face tags), Videos (QuickTime/EXIF metadata), Transcripts (.srt, .vtt, .txt sidecars)',
+                        },
+                        {
+                          category: 'Location & Maps',
+                          count: 2,
+                          sources: 'Google Timeline / Location History JSON, KML location files',
+                        },
+                        {
+                          category: 'Documents & Diagrams',
+                          count: 3,
+                          sources:
+                            'Text & Office (.txt, .md, .csv, .tsv, .json, .xml, .html, .url, .pdf, .docx, .xlsx, .xls, .pptx, .eml), Microsoft Visio (.vsdx), Balsamiq (.bmpr)',
+                        },
+                        {
+                          category: 'Contacts & Genealogy',
+                          count: 3,
+                          sources: 'GEDCOM (.ged) family trees (+ 23andMe Ancestry), Google Contacts CSV, vCard (.vcf)',
+                        },
+                      ].map((row) => (
+                        <tr key={row.category} className="hover:bg-stone-50/70">
+                          <td className="whitespace-nowrap px-2.5 py-1.5 font-medium text-stone-900">{row.category}</td>
+                          <td className="px-2 py-1.5 text-right font-mono text-stone-500">{row.count}</td>
+                          <td className="px-2.5 py-1.5 text-stone-600">{row.sources}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <div className="space-y-3">

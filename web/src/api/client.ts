@@ -1276,6 +1276,7 @@ export interface ProviderModelsProbe {
   online: boolean;
   locality: string;
   models: string[];
+  loaded_models?: string[] | null;
   error: string | null;
 }
 

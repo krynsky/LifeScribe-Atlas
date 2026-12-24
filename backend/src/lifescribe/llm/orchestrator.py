@@ -480,7 +480,15 @@ class ChatOrchestrator:
 
         sid = session["id"]
         prior_messages = session.get("messages") or []
-        self.chat_repo.append_message(sid, role="user", content=user_msg)
+        # Avoid appending a duplicate consecutive user bubble when retrying immediately after an error
+        if not (
+            prior_messages
+            and prior_messages[-1].get("role") == "user"
+            and (prior_messages[-1].get("content") or "").strip() == user_msg
+        ):
+            self.chat_repo.append_message(sid, role="user", content=user_msg)
+        else:
+            prior_messages = prior_messages[:-1]
         yield ChatEvent("session", {"session_id": sid, "title": session["title"]})
 
         evidence = _EvidenceRegistry()
@@ -510,7 +518,15 @@ class ChatOrchestrator:
         history_msgs: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
         for pm in prior_messages[-HISTORY_TURN_CAP:]:
             if pm["role"] in ("user", "assistant") and pm.get("content"):
-                history_msgs.append({"role": pm["role"], "content": pm["content"]})
+                # Keep strict alternating user/assistant turns for models like Gemma/Llama
+                if len(history_msgs) > 1 and history_msgs[-1]["role"] == pm["role"]:
+                    history_msgs[-1] = {"role": pm["role"], "content": pm["content"]}
+                else:
+                    history_msgs.append({"role": pm["role"], "content": pm["content"]})
+        # If the last prior message was an unanswered user turn (from an earlier failed turn),
+        # drop it so the new user turn does not produce two consecutive user messages.
+        if len(history_msgs) > 1 and history_msgs[-1]["role"] == "user":
+            history_msgs.pop()
 
         filter_hint = ""
         active_f = {k: v for k, v in f.items() if v}
@@ -560,8 +576,24 @@ class ChatOrchestrator:
                         provider_id=resolved_pid,
                     )
                 except LLMClientError as exc:
+                    # Do not misclassify fatal model/server state errors as unsupported tool calling
+                    err_text = f"{exc} {exc.body}".lower()
+                    is_non_tool_error = any(
+                        needle in err_text
+                        for needle in (
+                            "no model loaded",
+                            "model not found",
+                            "not loaded",
+                            "context length",
+                            "maximum context",
+                            "exceeds the available context",
+                            "invalid api key",
+                            "insufficient_quota",
+                            "rate limit",
+                        )
+                    )
                     # Graceful auto-fallback if model/server doesn't support OpenAI tool calling
-                    if exc.status_code in (400, 404, 422, 501) or "tool" in exc.body.lower():
+                    if not is_non_tool_error and (exc.status_code in (400, 404, 422, 501) or "tool" in exc.body.lower()):
                         logger.info("Tool calling rejected by provider; falling back to single-pass hybrid RAG.")
                         fallback_to_rag = True
                         break
