@@ -16,6 +16,20 @@ class LinkPersonRequest(BaseModel):
     person_id: str | None = None
 
 
+@router.get("/overview")
+def get_genealogy_overview(
+    request: Request,
+    photo_mode: str = Query(default="recent"),
+    photo_seed: int = Query(default=0),
+    today: str | None = Query(default=None),
+) -> dict[str, Any]:
+    return request.app.state.runtime.genealogy.get_overview(
+        photo_mode=photo_mode,
+        photo_seed=photo_seed,
+        today=today,
+    )
+
+
 @router.get("/tree")
 def get_family_tree(
     request: Request,

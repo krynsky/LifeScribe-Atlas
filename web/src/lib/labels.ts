@@ -53,6 +53,10 @@ const SOURCE_PLATFORM_LABELS: Record<string, string> = {
   withings: 'Withings',
   wyze: 'Wyze Scale',
   '23andme': '23andMe',
+  myheritage: 'MyHeritage',
+  ancestry: 'Ancestry',
+  geni: 'Geni',
+  familysearch: 'FamilySearch',
   workflowy: 'WorkFlowy',
   firefox: 'Firefox',
   delicious: 'Delicious',
@@ -131,6 +135,20 @@ const DATE_TYPE_LABELS: Record<string, string> = {
 export function formatDateType(value: string | null | undefined): string {
   if (!value) return 'Date';
   return DATE_TYPE_LABELS[value] || titleizeKey(value);
+}
+
+const LOCATION_KIND_LABELS: Record<string, string> = {
+  visit: 'Visit',
+  activity: 'Activity',
+  point: 'Location',
+  trip: 'Trip',
+  checkin: 'Check-In',
+  residence: 'Residence',
+};
+
+export function formatLocationKind(value: string | null | undefined): string {
+  if (!value) return 'Visit';
+  return LOCATION_KIND_LABELS[value.toLowerCase()] || titleizeKey(value);
 }
 
 /**

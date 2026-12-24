@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import csv
+import datetime
 import json
 import logging
+import random
 import re
 import sqlite3
 import unicodedata
@@ -624,8 +626,38 @@ class GenealogyRepository:
                     return cand
         return None
 
-    def _serialize_individual(self, row: sqlite3.Row, archive_counts: dict[str, int]) -> dict[str, Any]:
+    def _serialize_individual(
+        self,
+        row: sqlite3.Row,
+        archive_counts: dict[str, int],
+        linked_people_meta: dict[str, dict[str, str | None]] | None = None,
+        content_types_map: dict[str, list[dict[str, Any]]] | None = None,
+        sample_photos_map: dict[str, list[dict[str, Any]]] | None = None,
+    ) -> dict[str, Any]:
         pid = row["person_id"]
+        ged_birth_date = row["birth_date"]
+        ged_birth_date_raw = row["birth_date_raw"]
+        ged_birth_place = row["birth_place"] or ""
+
+        person_meta = (linked_people_meta or {}).get(pid) if pid else None
+        fallback_birth_date = (person_meta.get("birth_date") or "").strip() if person_meta else ""
+        fallback_birth_place = (person_meta.get("birth_place") or "").strip() if person_meta else ""
+
+        if ged_birth_date or ged_birth_date_raw:
+            eff_birth_date = ged_birth_date
+            eff_birth_date_raw = ged_birth_date_raw
+            birth_date_source = "gedcom"
+        elif fallback_birth_date:
+            eff_birth_date = fallback_birth_date
+            eff_birth_date_raw = ""
+            birth_date_source = "people"
+        else:
+            eff_birth_date = ged_birth_date
+            eff_birth_date_raw = ged_birth_date_raw
+            birth_date_source = ""
+
+        eff_birth_place = ged_birth_place or fallback_birth_place
+
         return {
             "id": row["id"],
             "item_id": row["item_id"],
@@ -636,9 +668,10 @@ class GenealogyRepository:
             "married_surname": row["married_surname"],
             "nickname": row["nickname"],
             "sex": row["sex"],
-            "birth_date": row["birth_date"],
-            "birth_date_raw": row["birth_date_raw"],
-            "birth_place": row["birth_place"],
+            "birth_date": eff_birth_date,
+            "birth_date_raw": eff_birth_date_raw,
+            "birth_date_source": birth_date_source,
+            "birth_place": eff_birth_place,
             "death_date": row["death_date"],
             "death_date_raw": row["death_date_raw"],
             "death_place": row["death_place"],
@@ -655,6 +688,8 @@ class GenealogyRepository:
             "local_photo_path": row["local_photo_path"],
             "person_id": pid,
             "archive_item_count": archive_counts.get(pid, 0) if pid else 0,
+            "content_types": (content_types_map or {}).get(pid, []) if pid else [],
+            "sample_photos": (sample_photos_map or {}).get(pid, []) if pid else [],
             "kinship_label": row["kinship_label"],
             "kinship_category": row["kinship_category"],
         }
@@ -676,6 +711,9 @@ class GenealogyRepository:
 
             linked_pids = [r["person_id"] for r in ind_rows if r["person_id"]]
             archive_counts: dict[str, int] = {}
+            linked_people_meta: dict[str, dict[str, str | None]] = {}
+            content_types_map: dict[str, list[dict[str, Any]]] = {}
+            sample_photos_map: dict[str, list[dict[str, Any]]] = {}
             if linked_pids:
                 ph = ",".join("?" for _ in linked_pids)
                 for r in conn.execute(
@@ -683,8 +721,101 @@ class GenealogyRepository:
                     linked_pids,
                 ).fetchall():
                     archive_counts[r["person_id"]] = int(r["cnt"] or 0)
+                for r in conn.execute(
+                    f"SELECT id, birth_date, birth_place FROM people WHERE id IN ({ph})",
+                    linked_pids,
+                ).fetchall():
+                    linked_people_meta[r["id"]] = {
+                        "birth_date": r["birth_date"],
+                        "birth_place": r["birth_place"],
+                    }
+                for r in conn.execute(
+                    f"""
+                    SELECT ip.person_id, i.content_type, COUNT(DISTINCT i.id) AS cnt
+                    FROM item_people ip
+                    JOIN items i ON i.id = ip.item_id
+                    WHERE ip.person_id IN ({ph})
+                      AND i.availability = 'available'
+                    GROUP BY ip.person_id, i.content_type
+                    ORDER BY ip.person_id, cnt DESC
+                    """,
+                    linked_pids,
+                ).fetchall():
+                    bucket = content_types_map.setdefault(r["person_id"], [])
+                    if len(bucket) < 6:
+                        bucket.append({"content_type": r["content_type"], "count": int(r["cnt"] or 0)})
 
-        individuals = [self._serialize_individual(r, archive_counts) for r in ind_rows]
+                for r in conn.execute(
+                    f"""
+                    SELECT ip.person_id, i.id, i.title, i.primary_date
+                    FROM item_people ip
+                    JOIN items i ON i.id = ip.item_id
+                    WHERE ip.person_id IN ({ph})
+                      AND i.availability = 'available'
+                      AND i.content_type = 'photo'
+                    GROUP BY ip.person_id, i.id
+                    ORDER BY COALESCE(i.primary_date, '') DESC
+                    """,
+                    linked_pids,
+                ).fetchall():
+                    bucket = sample_photos_map.setdefault(r["person_id"], [])
+                    if len(bucket) < 4:
+                        bucket.append({
+                            "id": str(r["id"]),
+                            "title": r["title"] or "",
+                            "primary_date": r["primary_date"],
+                        })
+
+            src_rows = conn.execute(
+                """
+                SELECT i.id, i.title, i.source_platform, i.content_type, i.primary_date,
+                       i.extension, i.extraction_status, i.canonical_path,
+                       (SELECT COUNT(*) FROM genealogy_individuals gi WHERE gi.item_id = i.id) AS individual_count
+                FROM items i
+                WHERE i.parent_item_id IS NULL
+                  AND (
+                    lower(i.domain) = 'genealogy'
+                    OR i.id IN (SELECT DISTINCT item_id FROM genealogy_individuals)
+                    OR i.id IN (SELECT DISTINCT item_id FROM genealogy_families)
+                  )
+                ORDER BY COALESCE(i.primary_date, '') DESC, i.title ASC
+                """
+            ).fetchall()
+
+        def _infer_family_platform(row: sqlite3.Row) -> str:
+            raw = (row["source_platform"] or "").strip()
+            if raw and raw != "local_file":
+                return raw
+            hay = f"{row['title'] or ''} {row['canonical_path'] or ''}".lower()
+            for slug, needle in (
+                ("23andme", "23andme"),
+                ("myheritage", "myheritage"),
+                ("ancestry", "ancestry"),
+                ("geni", "geni"),
+                ("familysearch", "familysearch"),
+            ):
+                if needle in hay:
+                    return slug
+            return raw or "local_file"
+
+        source_items = [
+            {
+                "id": str(r["id"]),
+                "title": r["title"] or "",
+                "source_platform": _infer_family_platform(r),
+                "content_type": r["content_type"] or "genealogy",
+                "primary_date": r["primary_date"],
+                "extension": r["extension"] or "",
+                "extraction_status": r["extraction_status"] or "ready",
+                "individual_count": int(r["individual_count"] or 0),
+            }
+            for r in src_rows
+        ]
+
+        individuals = [
+            self._serialize_individual(r, archive_counts, linked_people_meta, content_types_map, sample_photos_map)
+            for r in ind_rows
+        ]
         families = [
             {
                 "id": f["id"],
@@ -707,6 +838,7 @@ class GenealogyRepository:
             "linked_count": sum(1 for i in individuals if i["person_id"]),
             "individuals": individuals,
             "families": families,
+            "source_items": source_items,
         }
 
     def link_individual_to_person(self, individual_id: str, person_id: str | None) -> dict[str, Any] | None:
@@ -806,8 +938,11 @@ class GenealogyRepository:
             ("valencia", "Valencia, California, USA", 34.4150, -118.5587),
             ("los angeles", "Los Angeles, California, USA", 34.0522, -118.2437),
             ("phoenix", "Phoenix, Arizona, USA", 33.4484, -112.0740),
+            ("mesa", "Mesa, Arizona, USA", 33.4152, -111.8315),
             ("gilbert", "Gilbert, Arizona, USA", 33.3528, -111.7890),
             ("argentina", "Argentina", -38.4161, -63.6167),
+            ("uruguay", "Uruguay", -32.5228, -55.7658),
+            ("paraguay", "Paraguay", -23.4425, -58.4438),
             ("brasil", "Brazil", -14.2350, -51.9253),
             ("brazil", "Brazil", -14.2350, -51.9253),
         ]
@@ -825,10 +960,18 @@ class GenealogyRepository:
         tree = self.get_tree()
         by_xref = {i["xref"]: i for i in tree["individuals"]}
         place_buckets: dict[str, dict[str, Any]] = {}
+        unmapped_counts: dict[str, int] = {}
+
+        def _parse_yr(s: str) -> int | None:
+            m = re.search(r"\b(1[5-9]\d{2}|20\d{2})\b", s or "")
+            return int(m.group(1)) if m else None
 
         def add_event(raw_place: str, event_type: str, year: str, person_name: str, ind_id: str, kinship: str) -> tuple[str, float, float] | None:
             hit = resolve_place(raw_place)
             if not hit:
+                cleaned = (raw_place or "").strip()
+                if cleaned:
+                    unmapped_counts[cleaned] = unmapped_counts.get(cleaned, 0) + 1
                 return None
             label, lat, lon = hit
             bucket = place_buckets.setdefault(
@@ -839,6 +982,7 @@ class GenealogyRepository:
             bucket["events"].append({
                 "event_type": event_type,
                 "year": year,
+                "year_num": _parse_yr(year),
                 "person_name": person_name,
                 "individual_id": ind_id,
                 "kinship_label": kinship,
@@ -888,6 +1032,9 @@ class GenealogyRepository:
             for cx in fam.get("children_xrefs") or []:
                 if cx not in birth_coords:
                     continue
+                child_ind = by_xref.get(cx)
+                child_name = child_ind["display_name"] if child_ind else ""
+                child_yr = _parse_yr((child_ind.get("birth_date") or child_ind.get("birth_date_raw") or "") if child_ind else "")
                 c_label, c_lat, c_lon = birth_coords[cx]
                 for p_label, p_lat, p_lon in parent_coords:
                     if p_label == c_label:
@@ -902,14 +1049,73 @@ class GenealogyRepository:
                             "to_lat": c_lat,
                             "to_lon": c_lon,
                             "count": 0,
+                            "people": [],
+                            "min_year": None,
+                            "max_year": None,
                         }
-                    arc_map[key]["count"] += 1
+                    arc = arc_map[key]
+                    arc["count"] += 1
+                    if child_name and child_name not in arc["people"] and len(arc["people"]) < 6:
+                        arc["people"].append(child_name)
+                    if child_yr is not None:
+                        arc["min_year"] = child_yr if arc["min_year"] is None else min(arc["min_year"], child_yr)
+                        arc["max_year"] = child_yr if arc["max_year"] is None else max(arc["max_year"], child_yr)
+
+        # Lived Family Archive places (geotagged items featuring linked relatives excluding self)
+        lived_places: list[dict[str, Any]] = []
+        non_self_pids = [i["person_id"] for i in tree["individuals"] if i["person_id"] and i["kinship_category"] != "self"]
+        if non_self_pids:
+            ph = ",".join("?" for _ in non_self_pids)
+            with self.db.read() as conn:
+                rows = conn.execute(
+                    f"""
+                    SELECT COALESCE(NULLIF(TRIM(il.city), ''), NULLIF(TRIM(il.country), ''), 'Pinned Location') AS place_label,
+                           COALESCE(il.city, '') AS city,
+                           COALESCE(il.country, '') AS country,
+                           AVG(il.latitude) AS lat,
+                           AVG(il.longitude) AS lon,
+                           COUNT(DISTINCT il.item_id) AS item_count,
+                           MIN(substr(COALESCE(il.date_day, i.primary_date, ''), 1, 4)) AS min_year,
+                           MAX(substr(COALESCE(il.date_day, i.primary_date, ''), 1, 4)) AS max_year
+                    FROM item_locations il
+                    JOIN items i ON i.id = il.item_id
+                    JOIN item_people ip ON ip.item_id = il.item_id
+                    WHERE ip.person_id IN ({ph})
+                      AND i.availability = 'available'
+                      AND il.latitude IS NOT NULL
+                      AND il.longitude IS NOT NULL
+                    GROUP BY COALESCE(il.country, ''), COALESCE(il.city, '')
+                    ORDER BY item_count DESC
+                    LIMIT 80
+                    """,
+                    non_self_pids,
+                ).fetchall()
+            for r in rows:
+                if r["lat"] is None or r["lon"] is None:
+                    continue
+                lbl = ", ".join(p for p in (r["city"], r["country"]) if p) or r["place_label"]
+                lived_places.append({
+                    "label": lbl,
+                    "city": r["city"] or "",
+                    "country": r["country"] or "",
+                    "lat": float(r["lat"]),
+                    "lon": float(r["lon"]),
+                    "item_count": int(r["item_count"] or 0),
+                    "min_year": int(r["min_year"]) if r["min_year"] and str(r["min_year"]).isdigit() else None,
+                    "max_year": int(r["max_year"]) if r["max_year"] and str(r["max_year"]).isdigit() else None,
+                })
 
         places = sorted(place_buckets.values(), key=lambda p: (-p["event_count"], p["label"]))
+        unmapped_places = [
+            {"raw_place": raw, "count": cnt}
+            for raw, cnt in sorted(unmapped_counts.items(), key=lambda x: (-x[1], x[0]))
+        ]
         return {
             "place_count": len(places),
             "places": places,
             "migration_arcs": list(arc_map.values()),
+            "lived_places": lived_places,
+            "unmapped_places": unmapped_places,
         }
 
     def get_milestones(self) -> dict[str, Any]:
@@ -1048,6 +1254,76 @@ class GenealogyRepository:
                         })
                 break
 
+        # Anchor generation year estimates to the Primary User's actual birth year (fallback 1970)
+        anchor_year = 1970
+        health_genetics_count = 0
+        with self.db.read() as conn:
+            prim = conn.execute(
+                "SELECT birth_date FROM people WHERE is_primary_user = 1 LIMIT 1"
+            ).fetchone()
+            if prim and prim["birth_date"] and str(prim["birth_date"])[:4].isdigit():
+                anchor_year = int(str(prim["birth_date"])[:4])
+            try:
+                gen_row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM health_clinical_records WHERE record_type = 'genetic_report'"
+                ).fetchone()
+                health_genetics_count = int(gen_row["cnt"] or 0) if gen_row else 0
+            except sqlite3.OperationalError:
+                health_genetics_count = 0
+
+        # Compute documented tree generations for overlay with DNA Ancestry Timeline
+        tree_generations: list[dict[str, Any]] = []
+        tree = self.get_tree()
+        if tree["individuals"] and tree["root_xref"]:
+            by_xref = {i["xref"]: i for i in tree["individuals"]}
+            fams_by_xref = {f["xref"]: f for f in tree["families"]}
+            gen_buckets: dict[int, list[dict[str, Any]]] = {}
+            visited: set[str] = set()
+            frontier = [tree["root_xref"]]
+            gen_level = 0
+            while frontier and gen_level <= 8:
+                next_frontier: list[str] = []
+                for xref in frontier:
+                    ind = by_xref.get(xref)
+                    if not ind:
+                        continue
+                    for fx in ind.get("famc") or []:
+                        fam = fams_by_xref.get(fx)
+                        if not fam:
+                            continue
+                        for px in (fam.get("husband_xref"), fam.get("wife_xref")):
+                            if px and px in by_xref and px not in visited:
+                                visited.add(px)
+                                next_frontier.append(px)
+                                gen_buckets.setdefault(gen_level + 1, []).append(by_xref[px])
+                frontier = next_frontier
+                gen_level += 1
+
+            gen_labels = {
+                1: "Parents",
+                2: "Grandparents",
+                3: "Great-Grandparents",
+                4: "2nd Great-Grandparents",
+                5: "3rd Great-Grandparents",
+                6: "4th Great-Grandparents",
+                7: "5th Great-Grandparents",
+                8: "6th Great-Grandparents",
+            }
+            for g in sorted(gen_buckets):
+                members = gen_buckets[g]
+                yrs = [
+                    int(m["birth_date"][:4])
+                    for m in members
+                    if m.get("birth_date") and str(m["birth_date"])[:4].isdigit()
+                ]
+                tree_generations.append({
+                    "generation": g,
+                    "label": gen_labels.get(g, f"Gen {g}"),
+                    "count": len(members),
+                    "min_year": min(yrs) if yrs else None,
+                    "max_year": max(yrs) if yrs else None,
+                })
+
         # 2. Parse Timeline PDF text
         for r in items:
             low = (r["title"] + " " + r["canonical_path"]).lower()
@@ -1061,9 +1337,8 @@ class GenealogyRepository:
                         g_min = int(m.group(1))
                         g_max_raw = m.group(2)
                         g_max = int(g_max_raw.rstrip("+"))
-                        # Approximate 30-year generation window anchored at 1970
-                        yr_end = 1970 - (g_min * 30)
-                        yr_start = 1970 - (g_max * 30)
+                        yr_end = anchor_year - (g_min * 30)
+                        yr_start = anchor_year - (g_max * 30)
                         timeline.append({
                             "population": lines[idx],
                             "generations": f"{g_min}–{g_max_raw}",
@@ -1086,6 +1361,7 @@ class GenealogyRepository:
             "Angolan & Congolese": "#f43f5e",
             "Congolese & Southern East African": "#f43f5e",
         }
+        fallback_palette = ["#0f766e", "#2563eb", "#7c3aed", "#d97706", "#e11d48", "#059669", "#0284c7", "#ea580c"]
         for r in items:
             if r["extension"].lower() == ".csv":
                 csv_path = Path(r["canonical_path"])
@@ -1096,6 +1372,8 @@ class GenealogyRepository:
                             anc = (row.get("Ancestry") or "").strip()
                             if not anc or anc in broad_parents:
                                 continue
+                            if anc not in color_map:
+                                color_map[anc] = fallback_palette[len(color_map) % len(fallback_palette)]
                             chrom = (row.get("Chromosome") or "").replace("chr", "").strip()
                             copy_num = str(row.get("Copy") or "1").strip()
                             try:
@@ -1111,7 +1389,7 @@ class GenealogyRepository:
                                 "ancestry": anc,
                                 "start": start_bp,
                                 "end": end_bp,
-                                "color": color_map.get(anc, "#a8a29e"),
+                                "color": color_map[anc],
                             })
                     def _chr_sort(c: dict[str, Any]) -> tuple[int, str]:
                         ch = c["chromosome"]
@@ -1125,4 +1403,324 @@ class GenealogyRepository:
             "timeline": timeline,
             "chromosomes": chromosomes,
             "source_items": source_items,
+            "anchor_birth_year": anchor_year,
+            "health_genetics_count": health_genetics_count,
+            "tree_generations": tree_generations,
+        }
+
+    def get_overview(
+        self,
+        *,
+        photo_mode: str = "recent",
+        photo_seed: int = 0,
+        today: str | None = None,
+    ) -> dict[str, Any]:
+        """Dashboard-inspired overview payload combining genealogy tree, family archive activity, photos, and upcoming dates."""
+        tree = self.get_tree()
+        places = self.get_places()
+        milestones_resp = self.get_milestones()
+        heritage = self.get_heritage()
+
+        individuals = tree["individuals"]
+        families = tree["families"]
+        non_self_inds = [i for i in individuals if i["person_id"] and i["kinship_category"] != "self"]
+        non_self_pids = [i["person_id"] for i in non_self_inds]
+        pid_to_ind = {i["person_id"]: i for i in non_self_inds}
+
+        # Generation depth & birth year span
+        max_generations = max((g["generation"] for g in heritage.get("tree_generations") or []), default=0)
+        birth_years = [
+            int(i["birth_date"][:4])
+            for i in individuals
+            if i.get("birth_date") and str(i["birth_date"])[:4].isdigit()
+        ]
+        min_birth_year = min(birth_years) if birth_years else None
+        max_birth_year = max(birth_years) if birth_years else None
+
+        # Family archive activity across years + photo highlights
+        yearly_activity: list[dict[str, Any]] = []
+        photo_highlights_items: list[dict[str, Any]] = []
+        archive_item_count = 0
+        photo_count = 0
+        geotagged_count = 0
+        archive_min_year: int | None = None
+        archive_max_year: int | None = None
+
+        if non_self_pids:
+            ph = ",".join("?" for _ in non_self_pids)
+            with self.db.read() as conn:
+                archive_item_count = int(
+                    conn.execute(
+                        f"""
+                        SELECT COUNT(DISTINCT i.id)
+                        FROM items i
+                        JOIN item_people ip ON ip.item_id = i.id
+                        WHERE ip.person_id IN ({ph})
+                          AND i.availability = 'available'
+                        """,
+                        non_self_pids,
+                    ).fetchone()[0]
+                    or 0
+                )
+                photo_count = int(
+                    conn.execute(
+                        f"""
+                        SELECT COUNT(DISTINCT i.id)
+                        FROM items i
+                        JOIN item_people ip ON ip.item_id = i.id
+                        WHERE ip.person_id IN ({ph})
+                          AND i.availability = 'available'
+                          AND i.content_type = 'photo'
+                        """,
+                        non_self_pids,
+                    ).fetchone()[0]
+                    or 0
+                )
+                geotagged_count = int(
+                    conn.execute(
+                        f"""
+                        SELECT COUNT(DISTINCT il.item_id)
+                        FROM item_locations il
+                        JOIN items i ON i.id = il.item_id
+                        JOIN item_people ip ON ip.item_id = il.item_id
+                        WHERE ip.person_id IN ({ph})
+                          AND i.availability = 'available'
+                          AND il.latitude IS NOT NULL
+                        """,
+                        non_self_pids,
+                    ).fetchone()[0]
+                    or 0
+                )
+
+                # Stacked yearly activity for items involving family members
+                yr_rows = conn.execute(
+                    f"""
+                    SELECT CAST(substr(i.primary_date, 1, 4) AS INTEGER) AS yr,
+                           i.content_type,
+                           COUNT(DISTINCT i.id) AS cnt
+                    FROM items i
+                    JOIN item_people ip ON ip.item_id = i.id
+                    WHERE ip.person_id IN ({ph})
+                      AND i.availability = 'available'
+                      AND i.primary_date IS NOT NULL
+                      AND length(i.primary_date) >= 4
+                      AND substr(i.primary_date, 1, 4) GLOB '[12][0-9][0-9][0-9]'
+                    GROUP BY yr, i.content_type
+                    ORDER BY yr ASC
+                    """,
+                    non_self_pids,
+                ).fetchall()
+
+                by_yr: dict[int, dict[str, int]] = {}
+                for r in yr_rows:
+                    yr = int(r["yr"])
+                    if yr < 1900 or yr > 2100:
+                        continue
+                    ct = (r["content_type"] or "").lower()
+                    cnt = int(r["cnt"] or 0)
+                    row_b = by_yr.setdefault(
+                        yr,
+                        {
+                            "year": yr,
+                            "photos_videos": 0,
+                            "calls_voicemails": 0,
+                            "sms_chats": 0,
+                            "emails": 0,
+                            "social_docs": 0,
+                            "other": 0,
+                            "total": 0,
+                        },
+                    )
+                    if ct in ("photo", "video"):
+                        row_b["photos_videos"] += cnt
+                    elif ct in ("call_log", "voicemail"):
+                        row_b["calls_voicemails"] += cnt
+                    elif ct in ("sms_log", "chat_log", "message"):
+                        row_b["sms_chats"] += cnt
+                    elif ct == "email":
+                        row_b["emails"] += cnt
+                    elif ct in ("social_post", "blog_post", "document", "note", "transcript"):
+                        row_b["social_docs"] += cnt
+                    else:
+                        row_b["other"] += cnt
+                    row_b["total"] += cnt
+
+                if by_yr:
+                    archive_min_year = min(by_yr)
+                    archive_max_year = max(by_yr)
+                    yearly_activity = [by_yr[y] for y in sorted(by_yr)]
+
+                # Family photo highlights (recent or seeded shuffle)
+                photo_rows = conn.execute(
+                    f"""
+                    SELECT i.id, i.title, i.primary_date,
+                           GROUP_CONCAT(DISTINCT ip.person_id) AS pids,
+                           (SELECT COALESCE(NULLIF(TRIM(il.city), ''), NULLIF(TRIM(il.country), ''))
+                            FROM item_locations il WHERE il.item_id = i.id LIMIT 1) AS place
+                    FROM items i
+                    JOIN item_people ip ON ip.item_id = i.id
+                    WHERE ip.person_id IN ({ph})
+                      AND i.availability = 'available'
+                      AND i.content_type = 'photo'
+                    GROUP BY i.id
+                    ORDER BY COALESCE(i.primary_date, '') DESC
+                    LIMIT 120
+                    """,
+                    non_self_pids,
+                ).fetchall()
+
+                candidates = list(photo_rows)
+                if photo_mode == "random" and candidates:
+                    rng = random.Random(photo_seed + 42)
+                    rng.shuffle(candidates)
+                for pr in candidates[:6]:
+                    pdate = pr["primary_date"] or ""
+                    yr_val = int(pdate[:4]) if len(pdate) >= 4 and pdate[:4].isdigit() else None
+                    pnames = []
+                    for pid in (pr["pids"] or "").split(","):
+                        ind = pid_to_ind.get(pid)
+                        if ind and ind["display_name"] not in pnames:
+                            pnames.append(ind["display_name"])
+                    photo_highlights_items.append({
+                        "id": str(pr["id"]),
+                        "title": pr["title"] or "",
+                        "primary_date": pr["primary_date"],
+                        "year": yr_val,
+                        "place": pr["place"] or "",
+                        "people_names": pnames[:3],
+                    })
+
+        # Upcoming birthdays, anniversaries, and remembrances (next 60 days)
+        ref_date = datetime.date.today()
+        if today and re.match(r"^\d{4}-\d{2}-\d{2}$", today):
+            try:
+                ref_date = datetime.date.fromisoformat(today)
+            except ValueError:
+                pass
+
+        def _days_until(mm: int, dd: int) -> int | None:
+            for yr in (ref_date.year, ref_date.year + 1):
+                try:
+                    cand = datetime.date(yr, mm, dd)
+                except ValueError:
+                    if mm == 2 and dd == 29:
+                        cand = datetime.date(yr, 2, 28)
+                    else:
+                        return None
+                diff = (cand - ref_date).days
+                if diff >= 0:
+                    return diff
+            return None
+
+        upcoming_events: list[dict[str, Any]] = []
+        by_xref = {i["xref"]: i for i in individuals}
+        for ind in individuals:
+            for ev_type, raw_d in (("birth", ind.get("birth_date")), ("death", ind.get("death_date"))):
+                if not raw_d:
+                    continue
+                m = re.match(r"^(?:(\d{4})|-)--?(\d{2})-(\d{2})$", raw_d) or re.match(r"^(\d{4})-(\d{2})-(\d{2})", raw_d)
+                if not m:
+                    continue
+                yr_s, mm_s, dd_s = m.group(1), m.group(2), m.group(3)
+                days = _days_until(int(mm_s), int(dd_s))
+                if days is not None and days <= 60:
+                    ev_yr = int(yr_s) if yr_s and yr_s.isdigit() else None
+                    occ_year = (ref_date + datetime.timedelta(days=days)).year
+                    upcoming_events.append({
+                        "id": f"up_{ev_type}_{ind['id']}",
+                        "event_type": ev_type,
+                        "display_name": ind["display_name"],
+                        "kinship_label": ind["kinship_label"],
+                        "month_day": f"{mm_s}-{dd_s}",
+                        "year": ev_yr,
+                        "days_until": days,
+                        "years_since": (occ_year - ev_yr) if ev_yr else None,
+                        "is_deceased": bool(ind["is_deceased"]),
+                        "individual_id": ind["id"],
+                        "person_id": ind["person_id"],
+                    })
+
+        for fam in families:
+            mdate = fam.get("marriage_date") or ""
+            m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", mdate)
+            if not m:
+                continue
+            yr_s, mm_s, dd_s = m.group(1), m.group(2), m.group(3)
+            days = _days_until(int(mm_s), int(dd_s))
+            if days is not None and days <= 60:
+                h = by_xref.get(fam.get("husband_xref") or "")
+                w = by_xref.get(fam.get("wife_xref") or "")
+                couple = " & ".join(p["display_name"] for p in (h, w) if p) or "Anniversary"
+                lead = h or w
+                occ_year = (ref_date + datetime.timedelta(days=days)).year
+                upcoming_events.append({
+                    "id": f"up_marr_{fam['id']}",
+                    "event_type": "marriage",
+                    "display_name": couple,
+                    "kinship_label": lead["kinship_label"] if lead else "",
+                    "month_day": f"{mm_s}-{dd_s}",
+                    "year": int(yr_s),
+                    "days_until": days,
+                    "years_since": occ_year - int(yr_s),
+                    "is_deceased": False,
+                    "individual_id": lead["id"] if lead else "",
+                    "person_id": lead["person_id"] if lead else None,
+                })
+
+        upcoming_events.sort(key=lambda e: (e["days_until"], e["display_name"]))
+
+        # Top linked family connections (excluding Self)
+        top_connections = sorted(
+            [
+                {
+                    "individual_id": i["id"],
+                    "person_id": i["person_id"],
+                    "display_name": i["display_name"],
+                    "kinship_label": i["kinship_label"],
+                    "has_local_photo": i["has_local_photo"],
+                    "archive_item_count": i["archive_item_count"],
+                    "content_types": i.get("content_types") or [],
+                }
+                for i in non_self_inds
+                if i["archive_item_count"] > 0
+            ],
+            key=lambda x: (-x["archive_item_count"], x["display_name"]),
+        )[:8]
+
+        missing_portraits_count = sum(1 for i in individuals if not i["has_local_photo"])
+        unlinked_count = sum(1 for i in individuals if not i["person_id"])
+        unmapped_places = places.get("unmapped_places") or []
+
+        return {
+            "kpis": {
+                "individual_count": tree["individual_count"],
+                "family_count": tree["family_count"],
+                "linked_count": tree["linked_count"],
+                "max_generations": max_generations,
+                "min_birth_year": min_birth_year,
+                "max_birth_year": max_birth_year,
+                "archive_item_count": archive_item_count,
+                "archive_min_year": archive_min_year,
+                "archive_max_year": archive_max_year,
+                "photo_count": photo_count,
+                "geotagged_count": geotagged_count,
+                "places_count": places["place_count"],
+                "migration_arcs_count": len(places["migration_arcs"]),
+                "milestones_count": milestones_resp["total"],
+                "has_dna": heritage["available"],
+                "health_genetics_count": heritage.get("health_genetics_count", 0),
+            },
+            "yearly_activity": yearly_activity,
+            "photo_highlights": {
+                "total_photos": photo_count,
+                "items": photo_highlights_items,
+            },
+            "upcoming_events": upcoming_events[:10],
+            "top_connections": top_connections,
+            "curation": {
+                "missing_portraits_count": missing_portraits_count,
+                "unlinked_count": unlinked_count,
+                "unmapped_places_count": len(unmapped_places),
+                "unmapped_places": unmapped_places[:6],
+            },
         }

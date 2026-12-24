@@ -13,7 +13,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from lifescribe.api.routers import analytics, chat, enrichment, finance, genealogy, health, items, jobs, people, profile, rules, search, sources, storage, taxonomy
+from lifescribe import __version__
+from lifescribe.api.routers import analytics, chat, docs, enrichment, finance, genealogy, health, items, jobs, people, profile, rules, search, sources, storage, taxonomy
 from lifescribe.api.routers.enrichment import is_lan_request_authenticated
 from lifescribe.api.runtime import AppRuntime
 
@@ -81,7 +82,7 @@ def create_app(
 
     app = FastAPI(
         title="LifeScribe Atlas",
-        version="0.4.0",
+        version=__version__,
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -165,6 +166,7 @@ def create_app(
     app.include_router(search.router)
     app.include_router(chat.router)
     app.include_router(enrichment.router)
+    app.include_router(docs.router)
 
     # Serve built Vite SPA with client-side router fallback
     if WEB_DIST_DIR.is_dir() and (WEB_DIST_DIR / "index.html").is_file():

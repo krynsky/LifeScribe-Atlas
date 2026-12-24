@@ -1,5 +1,6 @@
 # LifeScribe Atlas
 
+[![Version](https://img.shields.io/badge/Version-v0.4.0-4054b2)](https://github.com/krynsky/LifeScribe-Atlas/releases)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
@@ -40,6 +41,7 @@ A local-first, single-person personal digital life atlas and analytics platform.
 - [Privacy & Trust Model](#-privacy--trust-model)
 - [Tech Stack & External Dependencies](#-tech-stack--external-dependencies)
 - [Architecture](#️-architecture)
+- [System Requirements](#️-system-requirements)
 - [Getting Started](#-getting-started)
 - [Development](#-development)
 - [Documentation](#-documentation)
@@ -56,15 +58,15 @@ LifeScribe Atlas organizes your personal digital footprint into two main sidebar
 
 | View | What it gives you |
 |---|---|
-| **Overview** | High-level atlas metrics, Life Domain breakdown, growth over time, Top People & Top Tags, and indexing status |
-| **Timeline** | Chronological exploration across years, months, and days using capture/event dates (distinct from file `mtime`) |
-| **Map** | Interactive WebGL travel & presence map (MapLibre GL) powered by EXIF GPS and Google Timeline exports, with local-time popups, a time-of-day gradient bar, vector/satellite/terrain layers, and social post overlays |
-| **Domains** | Browse flat, top-level Life Domains (`Health`, `Finance`, `Work`, `Family`, `Travel`, `Social`, etc.) |
-| **Reader** | Unified full-width archive reader & FTS5 search supporting **All Items** and **By Person** modes, shared date scope, Slack/IRC/Raw chat renderers with consistent speaker color-coding, inline voicemail/audio playback, and Prev/Next item stepping |
-| **Family** | Interactive **Family Tree** (GEDCOM with locally cached portraits), **Family Milestones**, **Family Roots** ancestral map, and **DNA Heritage** (23andMe) |
-| **Finance** | Personal financial dashboard across Quicken, Mint, Simplifi, Schwab, and Vanguard exports — income, spending, net cash flow, accounts, categories, merchants, and transaction ledger |
-| **Health** | Personal health & clinical hub — biometrics, workouts, lab results, clinical records (C-CDA, FHIR, PDFs), wearable/scale exports, and an interactive body-system view |
-| **Chat** | Grounded RAG chat over your atlas with source citations, powered by local or opt-in cloud LLMs |
+| **Dashboard** | Unified Search / Ask Atlas command bar, high-level atlas metrics, interactive Travel Map preview, Activity Across Years, Life Pillars, Top People & Top Tags, and Workspace Curation Pulse |
+| **Timeline** | **Chronological Feed**, **On This Day**, and **Years Overview** modes using true capture/event dates, plus a yearly **Activity Calendar Heatmap**, **Random Day** jump, **Year in Review** panel, and multi-layer overlays |
+| **Map** | Interactive WebGL travel & presence map (MapLibre GL) with **Explore**, **Trips & Journeys**, and **Analytics** tabs — flight arcs, country shading, density/recency/type pin coloring, local-time popups, daily route playback, and social post overlays |
+| **Domains** | Browse flat, top-level Life Domains (`Health`, `Finance`, `Work`, `Family`, `Travel`, `Social`, etc.) with **Platform Lifelines**, **Top Mentions** (People, Places, Keywords, Organizations, Recurring Terms), and **Classification Provenance** |
+| **Reader** | Unified full-width archive reader with **Lexical (FTS5)** & **Hybrid** semantic search, **All Items** and **By Person** modes (with rich Person Header), **Feed / Compact / Grid** views, **Timeline Scrubber Strip**, shared date scope, Slack/IRC/Raw chat renderers, inline voicemail/audio playback, and Prev/Next stepping |
+| **Family** | Six sub-views: **Overview**, interactive **Family Tree** (GEDCOM with Hourglass/Ancestors/Descendants modes & locally cached portraits), **Directory**, **Milestones**, **Roots** ancestral & migration map, and **DNA & Heritage** (23andMe) |
+| **Finance** | Personal financial dashboard across Quicken, Mint, Simplifi, Schwab, and Vanguard exports — **Overview** (with Platform Lifelines & cash flow), **Spending & Cash Flow** (category trends & merchants), **Investing Journey**, and **Ledger Explorer** |
+| **Health** | Five-tab personal health & clinical hub — **Overview** (multi-year Coverage Strip & Interactive Anatomy), **Biometrics** (body composition, HRV/VO2max/RHR, activity intensity, sleep architecture), **Workouts**, **Labs** (with Blood Pressure trend), and **Genetics** |
+| **Chat** | Grounded tool-calling RAG chat with cross-hub **Ask Atlas** deep links, Domain/Person/Date scoping, inspectable tool traces, clickable citations, and Markdown export — powered by local or opt-in cloud LLMs |
 
 ### Workspace
 
@@ -75,7 +77,8 @@ LifeScribe Atlas organizes your personal digital footprint into two main sidebar
 | **Tags** | Hierarchical **Tags & Vocabulary** (`concepts`) taxonomy, tag merging, and bulk conversion of person tags into canonical People |
 | **Rules** | Deterministic auto-classification rules, bulk manual triage (locked against overwrite), and an opt-in AI suggestion review queue |
 | **Data Audit** | Inventory coverage, missing/offline drives, unsupported legacy binaries with conversion guidance, and OCR/transcription enrichment status |
-| **Settings** | User Profile, Storage (`data_dir`) switching & checksum-verified migration, Life Domains, Vocabulary, AI provider config (OS keyring secrets), MCP setup, and one-way Obsidian Markdown export |
+| **Settings** | Installed app version display, User Profile, Storage (`data_dir`) switching & checksum-verified migration, Life Domains, AI provider config (OS keyring secrets), MCP setup, and one-way Obsidian Markdown export |
+| **User Guide** | Built-in searchable documentation viewer loaded directly from `docs/USER_GUIDE.md` with live table-of-contents highlighting and one-click refresh |
 
 ---
 
@@ -213,19 +216,63 @@ Run `uv run python run.py --mcp` (or point your MCP client at `.venv/Scripts/pyt
 
 ---
 
+## 🖥️ System Requirements
+
+### Supported Operating Systems & Browsers
+
+| Platform | Minimum Requirement | Notes |
+|---|---|---|
+| **Windows** | Windows 10 or Windows 11 (64-bit / x64) | PowerShell 5.1+ for `scripts/start.ps1`; API keys stored in Windows Credential Manager |
+| **macOS** | macOS 13 Ventura or newer (Apple Silicon `arm64` or Intel `x86_64`) | API keys stored in macOS Keychain |
+| **Linux** | Modern 64-bit distro (Ubuntu 22.04+, Debian 12+, Fedora, etc.) | Local desktop (`libsecret` / Secret Service for API keys) or headless server via Docker |
+| **Browser** | Modern Chrome, Edge, Firefox, or Safari with WebGL enabled | WebGL is required for the MapLibre GL **Map** and **Family Roots** views |
+
+### Hardware Recommendations
+
+| Mode | RAM | Disk Space | GPU |
+|---|---|---|---|
+| **Core App (Zero-AI)** — search, dashboards, timelines, maps, genealogy, finance, health | 4 GB min (8 GB recommended for large archives) | ~500 MB for app + dependencies, plus `data_dir` (`archive.sqlite3` & thumbnails — typically 1–5% of your archive size since originals stay in place) | Not required |
+| **Optional Local AI & Enrichment** — `fastembed` embeddings, `faster-whisper` transcription, OCR, or local LLMs (Ollama / LM Studio) | 8–16 GB+ recommended (varies by Whisper/LLM model) | +1–5+ GB for cached local models | Optional (CPU works for embeddings/OCR/small Whisper; NVIDIA or Apple Silicon speeds up Whisper & local LLMs) |
+
+### Runtime Prerequisites by Install Method
+
+- **Pinokio (1-Click):** Only [Pinokio](https://pinokio.co) is required (bundles `uv` and `npm` automatically).
+- **Local Install:** Python `3.12+`, [`uv`](https://docs.astral.sh/uv/), and [Node.js](https://nodejs.org) `20+` (to build `web/dist`).
+- **Docker:** Docker Engine and Docker Compose (no local Python or Node.js required; `exiftool`, `tesseract-ocr`, and `ffmpeg` are pre-installed in the image).
+
+### Installing Optional System Tools (Local Workstations)
+
+For deep photo/video EXIF & face tags (`ExifTool`), image/PDF OCR (`Tesseract`), and audio/video decoding (`FFmpeg`), install whichever tools you need and ensure they are on your `PATH`:
+
+- **Windows (`winget`):**
+  ```powershell
+  winget install OliverBetcher.ExifTool UB-Mannheim.TesseractOCR Gyan.FFmpeg
+  ```
+- **macOS (`Homebrew`):**
+  ```bash
+  brew install exiftool tesseract ffmpeg
+  ```
+- **Linux (Ubuntu / Debian):**
+  ```bash
+  sudo apt update && sudo apt install -y libimage-exiftool-perl tesseract-ocr ffmpeg
+  ```
+
+---
+
 ## 🚀 Getting Started
 
 ### Pinokio (1-Click Install)
 
+[![Install with Pinokio](https://badges.pinokio.co/install.svg)](https://pinokio.co/resolve?url=https://github.com/krynsky/LifeScribe-Atlas)
+
 LifeScribe Atlas includes a built-in [Pinokio](https://pinokio.co) 1-click launcher (`pinokio.json`, `pinokio.js`, `install.js`, `start.js`, `update.js`, `reset.js`), so you can install, launch, and update the app without manually configuring Python or Node.js:
 
-1. Install and open [Pinokio](https://pinokio.co).
-2. Click **Discover** → **Download from URL**.
-3. Enter this repository URL and click **Download**:
-   ```text
-   https://github.com/krynsky/LifeScribe-Atlas
-   ```
-4. Click **Install** — Pinokio automatically uses its bundled `uv` and `npm` to set up the Python 3.12+ virtual environment (`.venv`) and build the React frontend (`web/dist`).
+1. Install and open [Pinokio Desktop](https://desktop.pinokio.co/).
+2. Open the LifeScribe Atlas Pinokio page using either method:
+   - **Direct link:** Click the **Install with Pinokio** badge above (or open `https://pinokio.co/resolve?url=https://github.com/krynsky/LifeScribe-Atlas`).
+   - **Inside Pinokio Desktop:** Click **Explore** in the right sidebar, paste `https://github.com/krynsky/LifeScribe-Atlas` into the search bar (`Search apps, posts, or people, or paste a GitHub/Hugging Face URL`), and press **Enter**.
+3. On the LifeScribe Atlas page, click **Install** → **Install latest** (Pinokio Desktop downloads the repository into your Pinokio library).
+4. In Pinokio Desktop, click **Install** — Pinokio automatically uses its bundled `uv` and `npm` to set up the Python 3.12+ virtual environment (`.venv`) and build the React frontend (`web/dist`).
 5. Click **Start** — LifeScribe Atlas launches on an automatically assigned loopback port (`127.0.0.1`) and opens inside Pinokio's **Open Web UI** tab.
 
 **Pinokio Notes:**
@@ -300,7 +347,7 @@ uv run python run.py --no-browser
 ```text
 LifeScribe Atlas/
 ├── backend/src/lifescribe/
-│   ├── api/            # FastAPI app, runtime, and REST routers (analytics, chat, finance, genealogy, health, items, people, profile, rules, search, sources, storage, taxonomy)
+│   ├── api/            # FastAPI app, runtime, and REST routers (analytics, chat, docs, finance, genealogy, health, items, people, profile, rules, search, sources, storage, taxonomy)
 │   ├── classify/       # Deterministic rules and AI suggestion queue
 │   ├── db/             # SQLite connection, sequential migrations (001–013), and repositories
 │   ├── enrich/         # Background OCR, transcription, and embedding worker

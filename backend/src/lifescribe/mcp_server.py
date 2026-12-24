@@ -55,11 +55,13 @@ def create_mcp_server(
         query: str,
         domain: str | None = None,
         content_type: str | None = None,
+        source_platform: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
         country: str | None = None,
         city: str | None = None,
         tag: str | None = None,
+        person_id: str | None = None,
         limit: int = 8,
     ) -> str:
         """Search the archive via hybrid lexical (FTS5) + semantic (sqlite-vec RRF) retrieval with optional structured filters."""
@@ -67,11 +69,13 @@ def create_mcp_server(
             query,
             domain=domain,
             content_type=content_type,
+            source_platform=source_platform,
             date_from=date_from,
             date_to=date_to,
             country=country,
             city=city,
             tag=tag,
+            person_id=person_id,
             limit=limit,
         )
         return json.dumps(res, ensure_ascii=False, default=str)
@@ -80,18 +84,28 @@ def create_mcp_server(
     def filter_timeline_and_places(
         year_from: int | None = None,
         year_to: int | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        on_this_day: str | None = None,
         country: str | None = None,
         city: str | None = None,
         domain: str | None = None,
+        content_type: str | None = None,
+        person_id: str | None = None,
         tag: str | None = None,
     ) -> str:
-        """Filter dated archive items, yearly timeline counts, and visited countries/cities across a time range."""
+        """Filter dated archive items, On This Day memories, yearly timeline counts, and visited countries/cities across a time range."""
         res = tools_service.filter_timeline_and_places(
             year_from=year_from,
             year_to=year_to,
+            date_from=date_from,
+            date_to=date_to,
+            on_this_day=on_this_day,
             country=country,
             city=city,
             domain=domain,
+            content_type=content_type,
+            person_id=person_id,
             tag=tag,
         )
         return json.dumps(res, ensure_ascii=False, default=str)
@@ -101,7 +115,7 @@ def create_mcp_server(
         group_by: str = "overview",
         filters: dict[str, Any] | None = None,
     ) -> str:
-        """Compute deterministic archive statistics grouped by overview, domain, content_type, year, decade, country, health, or mentions."""
+        """Compute deterministic archive statistics grouped by overview, domain, content_type, year, decade, country, health (archive audit), or mentions."""
         res = tools_service.get_archive_stats(group_by=group_by, filters=filters)
         return json.dumps(res, ensure_ascii=False, default=str)
 
@@ -110,8 +124,80 @@ def create_mcp_server(
         item_id: str,
         include_chunks: bool = True,
     ) -> str:
-        """Return full metadata, provenance, dates, locations, verified/unverified tags, notes, and text chunks for an item_id."""
+        """Return full metadata, provenance, dates, locations, canonical people, verified/unverified tags, notes, and text chunks for an item_id."""
         res = tools_service.get_item_details(item_id=item_id, include_chunks=include_chunks)
+        return json.dumps(res, ensure_ascii=False, default=str)
+
+    @server.tool()
+    def query_finance(
+        section: str = "overview",
+        scope: str = "all",
+        year: int | None = None,
+        q: str = "",
+        category: str = "",
+        account_name: str = "",
+        limit: int = 25,
+    ) -> str:
+        """Query structured financial overview, spending categories, investing/dividends, or ledger transactions."""
+        res = tools_service.query_finance(
+            section=section,
+            scope=scope,
+            year=year,
+            q=q,
+            category=category,
+            account_name=account_name,
+            limit=limit,
+        )
+        return json.dumps(res, ensure_ascii=False, default=str)
+
+    @server.tool()
+    def query_personal_health(
+        section: str = "overview",
+        year: int | None = None,
+        record_type: str = "",
+        q: str = "",
+        abnormal_only: bool = False,
+        activity_type: str = "",
+        date_day: str = "",
+        limit: int = 30,
+    ) -> str:
+        """Query structured personal health biometrics, workouts, clinical/lab records, or single-day vitals."""
+        res = tools_service.query_personal_health(
+            section=section,
+            year=year,
+            record_type=record_type,
+            q=q,
+            abnormal_only=abnormal_only,
+            activity_type=activity_type,
+            date_day=date_day,
+            limit=limit,
+        )
+        return json.dumps(res, ensure_ascii=False, default=str)
+
+    @server.tool()
+    def query_family_history(
+        section: str = "overview",
+        query: str = "",
+        limit: int = 30,
+    ) -> str:
+        """Query structured genealogy family tree, ancestral places, family milestones, and DNA heritage."""
+        res = tools_service.query_family_history(section=section, query=query, limit=limit)
+        return json.dumps(res, ensure_ascii=False, default=str)
+
+    @server.tool()
+    def lookup_person(
+        query: str = "",
+        person_id: str = "",
+        relationship: str = "",
+        limit: int = 12,
+    ) -> str:
+        """Resolve a person name, alias, email, handle, or relationship to canonical person_id and archive coverage."""
+        res = tools_service.lookup_person(
+            query=query,
+            person_id=person_id,
+            relationship=relationship,
+            limit=limit,
+        )
         return json.dumps(res, ensure_ascii=False, default=str)
 
     @server.tool()

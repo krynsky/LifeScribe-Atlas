@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   AudioLines,
   BookOpen,
+  Bot,
   Calendar,
   Check,
   Clock,
@@ -97,6 +98,9 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
     onSuccess: (res) => {
       if (res.status === 'deleted') {
         qc.invalidateQueries({ queryKey: ['items-search'] });
+        qc.invalidateQueries({ queryKey: ['reader-items'] });
+        qc.invalidateQueries({ queryKey: ['reader-person-history'] });
+        qc.invalidateQueries({ queryKey: ['reader-histogram'] });
         qc.invalidateQueries({ queryKey: ['items-facets'] });
         qc.invalidateQueries({ queryKey: ['sources'] });
         qc.invalidateQueries({ queryKey: ['analytics-health'] });
@@ -112,6 +116,9 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
       );
       qc.invalidateQueries({ queryKey: ['item-detail', itemId] });
       qc.invalidateQueries({ queryKey: ['items-search'] });
+      qc.invalidateQueries({ queryKey: ['reader-items'] });
+      qc.invalidateQueries({ queryKey: ['reader-person-history'] });
+      qc.invalidateQueries({ queryKey: ['reader-histogram'] });
       qc.invalidateQueries({ queryKey: ['items-facets'] });
       qc.invalidateQueries({ queryKey: ['sources'] });
       qc.invalidateQueries({ queryKey: ['analytics-timeline-feed'] });
@@ -123,6 +130,9 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
     mutationFn: (id: string) => api.deleteItem(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['items-search'] });
+      qc.invalidateQueries({ queryKey: ['reader-items'] });
+      qc.invalidateQueries({ queryKey: ['reader-person-history'] });
+      qc.invalidateQueries({ queryKey: ['reader-histogram'] });
       qc.invalidateQueries({ queryKey: ['items-facets'] });
       qc.invalidateQueries({ queryKey: ['sources'] });
       qc.invalidateQueries({ queryKey: ['analytics-health'] });
@@ -164,6 +174,9 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['item-detail', itemId] });
       qc.invalidateQueries({ queryKey: ['items-search'] });
+      qc.invalidateQueries({ queryKey: ['reader-items'] });
+      qc.invalidateQueries({ queryKey: ['reader-person-history'] });
+      qc.invalidateQueries({ queryKey: ['reader-histogram'] });
       qc.invalidateQueries({ queryKey: ['items-facets'] });
       qc.invalidateQueries({ queryKey: ['analytics-timeline-feed'] });
       qc.invalidateQueries({ queryKey: ['analytics-timeline'] });
@@ -221,6 +234,26 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            {item && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  const params = new URLSearchParams({
+                    q: `Summarize and explain "${item.title}"`,
+                    item_id: item.id,
+                    from: 'reader',
+                  });
+                  if (item.domain) params.set('domain', item.domain);
+                  navigate(`/chat?${params.toString()}`);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
+                title="Ask Archive Chat about this item"
+              >
+                <Bot className="h-3.5 w-3.5 text-teal-700" />
+                Ask Chat
+              </button>
+            )}
             {showOpenInReader && item && (item.chunks.length > 0 || item.word_count > 0) && (
               <button
                 type="button"

@@ -181,7 +181,7 @@ class HealthRepository:
                     str(r.get("record_type") or "note"),
                     str(r.get("recorded_at") or ""),
                     str(r.get("date_day") or ""),
-                    int(r.get("year") or 0),
+                    int(r.get("year") or (int(str(r.get("date_day") or "")[:4]) if len(str(r.get("date_day") or "")) >= 4 and str(r.get("date_day") or "")[:4].isdigit() else 0)),
                     str(r.get("code_system") or ""),
                     str(r.get("code") or ""),
                     str(r.get("name") or ""),
@@ -441,6 +441,42 @@ class HealthRepository:
             return f">= {cls._fmt_num(ref_low)}{u}"
         return ""
 
+    _NOISE_CLINICAL_SQL = (
+        "lower(name) NOT IN ('status', 'active', 'resolved', 'recurrence', "
+        "'criticality', 'narrative', 'units', 'medication instructions')"
+    )
+
+    @staticmethod
+    def _categorize_lab(name: str) -> str:
+        low = (name or "").lower()
+        if any(k in low for k in ("cholesterol", "triglyceride", "hdl", "ldl", "lipid")):
+            return "Lipids"
+        if any(k in low for k in ("glucose", "a1c", "creatinine", "egfr", "bun", "sodium", "potassium", "chloride", "co2", "calcium", "anion", "osmolality")):
+            return "Metabolic & Kidney"
+        if any(k in low for k in ("alt", "ast", "alkaline", "bilirubin", "albumin", "protein", "globulin")):
+            return "Liver"
+        if any(k in low for k in ("wbc", "rbc", "hemoglobin", "hematocrit", "platelet", "mcv", "mch", "rdw", "neutrophil", "lymphocyte", "monocyte", "eosinophil", "basophil", "mpv")):
+            return "Blood Count (CBC)"
+        if any(k in low for k in ("tsh", "thyroid", "psa", "vitamin", "iron", "ferritin", "b12", "folate", "testosterone", "cortisol")):
+            return "Thyroid & Screening"
+        return "Other"
+
+    @staticmethod
+    def _is_real_biometric_day(m: dict[str, Any]) -> bool:
+        return any(
+            m.get(k) is not None
+            for k in (
+                "steps",
+                "sleep_total_min",
+                "weight_kg",
+                "rhr_bpm",
+                "hrv_rmssd",
+                "vo2max",
+                "body_fat_pct",
+                "readiness_score",
+            )
+        )
+
     @staticmethod
     def _eval_flag(val: float | None, ref_low: float | None, ref_high: float | None, existing: str = "") -> str:
         if val is not None and (ref_low is not None or ref_high is not None):
@@ -454,11 +490,11 @@ class HealthRepository:
     def get_overview(self, *, year: int | None = None) -> dict[str, Any]:
         """Return KPIs, available years, yearly summary, adaptive biometric series, and calendar heatmap."""
         all_merged = self.get_canonical_daily_metrics()
-        years_avail = sorted({m["year"] for m in all_merged if m.get("year")}, reverse=True)
+        real_merged = [m for m in all_merged if self._is_real_biometric_day(m)]
 
-        # Yearly summary across all years
+        # Yearly summary across all years (biometrics + clinical)
         by_year: dict[int, list[dict[str, Any]]] = defaultdict(list)
-        for m in all_merged:
+        for m in real_merged:
             if m.get("year"):
                 by_year[m["year"]].append(m)
 
@@ -473,66 +509,135 @@ class HealthRepository:
             enc_by_year = {
                 int(r["yr"]): int(r["cnt"])
                 for r in conn.execute(
-                    "SELECT year AS yr, COUNT(DISTINCT dedupe_key) AS cnt FROM health_clinical_records WHERE record_type = 'encounter' AND year > 0 GROUP BY yr"
+                    f"SELECT CAST(substr(date_day, 1, 4) AS INTEGER) AS yr, COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) AS cnt FROM health_clinical_records WHERE record_type = 'encounter' AND length(date_day) >= 4 AND {self._NOISE_CLINICAL_SQL} GROUP BY yr"
+                ).fetchall()
+                if r["yr"]
+            }
+            clin_by_year = {
+                int(r["yr"]): int(r["cnt"])
+                for r in conn.execute(
+                    f"""
+                    SELECT CAST(substr(date_day, 1, 4) AS INTEGER) AS yr, COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) AS cnt
+                    FROM health_clinical_records
+                    WHERE length(date_day) >= 4 AND {self._NOISE_CLINICAL_SQL}
+                    GROUP BY yr
+                    """
+                ).fetchall()
+                if r["yr"]
+            }
+            labs_by_year = {
+                int(r["yr"]): int(r["cnt"])
+                for r in conn.execute(
+                    f"""
+                    SELECT CAST(substr(date_day, 1, 4) AS INTEGER) AS yr, COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) AS cnt
+                    FROM health_clinical_records
+                    WHERE record_type = 'lab' AND length(date_day) >= 4 AND {self._NOISE_CLINICAL_SQL}
+                    GROUP BY yr
+                    """
                 ).fetchall()
                 if r["yr"]
             }
             total_workouts = int(conn.execute("SELECT COUNT(*) FROM health_workouts").fetchone()[0])
             total_clinical = int(
                 conn.execute(
-                    "SELECT COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) FROM health_clinical_records"
+                    f"SELECT COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) FROM health_clinical_records WHERE {self._NOISE_CLINICAL_SQL}"
                 ).fetchone()[0]
             )
-            source_items = [
-                dict(r)
+            abnormal_labs_count = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END)
+                    FROM health_clinical_records
+                    WHERE record_type = 'lab' AND abnormal_flag IN ('high', 'low', 'abnormal') AND {self._NOISE_CLINICAL_SQL}
+                    """
+                ).fetchone()[0]
+            )
+            daily_cnt_by_item = {
+                r["item_id"]: int(r["cnt"])
                 for r in conn.execute(
                     """
-                    SELECT id, title, source_platform, content_type, extraction_status, primary_date, word_count
-                    FROM items
-                    WHERE domain = 'Health' AND parent_item_id IS NULL
-                    ORDER BY COALESCE(primary_date, '') DESC, title ASC
+                    SELECT item_id, COUNT(DISTINCT date_day) AS cnt
+                    FROM health_daily_metrics
+                    WHERE steps IS NOT NULL OR sleep_total_min IS NOT NULL OR weight_kg IS NOT NULL
+                       OR rhr_bpm IS NOT NULL OR hrv_rmssd IS NOT NULL OR body_fat_pct IS NOT NULL
+                    GROUP BY item_id
                     """
                 ).fetchall()
-            ]
+            }
+            workout_cnt_by_item = {
+                r["item_id"]: int(r["cnt"])
+                for r in conn.execute("SELECT item_id, COUNT(*) AS cnt FROM health_workouts GROUP BY item_id").fetchall()
+            }
+            clin_cnt_by_item = {
+                r["item_id"]: int(r["cnt"])
+                for r in conn.execute(
+                    f"SELECT item_id, COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) AS cnt FROM health_clinical_records WHERE {self._NOISE_CLINICAL_SQL} GROUP BY item_id"
+                ).fetchall()
+            }
+            source_items = []
+            for r in conn.execute(
+                """
+                SELECT id, title, source_platform, content_type, extraction_status, primary_date, word_count
+                FROM items
+                WHERE domain = 'Health' AND parent_item_id IS NULL
+                ORDER BY COALESCE(primary_date, '') DESC, title ASC
+                """
+            ).fetchall():
+                d = dict(r)
+                d["daily_count"] = daily_cnt_by_item.get(d["id"], 0)
+                d["workout_count"] = workout_cnt_by_item.get(d["id"], 0)
+                d["clinical_count"] = clin_cnt_by_item.get(d["id"], 0)
+                source_items.append(d)
+
             encounters_for_overlay = [
                 dict(r)
                 for r in conn.execute(
-                    """
-                    SELECT date_day, name, institution
+                    f"""
+                    SELECT date_day, name, institution, record_type, item_id
                     FROM health_clinical_records
-                    WHERE record_type IN ('encounter', 'procedure') AND date_day != ''
-                    GROUP BY dedupe_key
+                    WHERE record_type IN ('encounter', 'procedure') AND date_day != '' AND {self._NOISE_CLINICAL_SQL}
+                    GROUP BY CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END
                     ORDER BY date_day ASC
                     """
                 ).fetchall()
             ]
+
+        all_data_years = sorted(
+            set(by_year.keys()) | set(wk_by_year.keys()) | set(clin_by_year.keys())
+        )
+        years_avail = sorted(all_data_years, reverse=True)
+        min_span_yr = min(all_data_years) if all_data_years else None
+        max_span_yr = max(all_data_years) if all_data_years else None
 
         def _avg(vals: list[float | int | None], digits: int = 1) -> float | None:
             clean = [float(v) for v in vals if v is not None]
             return round(sum(clean) / len(clean), digits) if clean else None
 
         yearly_summary: list[dict[str, Any]] = []
-        for yr in sorted(by_year.keys()):
-            rows = by_year[yr]
-            avg_kg = _avg([r["weight_kg"] for r in rows], 2)
-            avg_sleep_m = _avg([r["sleep_total_min"] for r in rows], 1)
-            yearly_summary.append(
-                {
-                    "year": yr,
-                    "tracked_days": len(rows),
-                    "avg_weight_lb": round(avg_kg * 2.20462262, 1) if avg_kg is not None else None,
-                    "avg_body_fat_pct": _avg([r["body_fat_pct"] for r in rows], 1),
-                    "avg_steps": _avg([r["steps"] for r in rows], 0),
-                    "avg_sleep_hr": round(avg_sleep_m / 60.0, 2) if avg_sleep_m is not None else None,
-                    "avg_rhr": _avg([r["rhr_bpm"] for r in rows], 1),
-                    "avg_hrv": _avg([r["hrv_rmssd"] for r in rows], 1),
-                    "avg_vo2max": _avg([r["vo2max"] for r in rows], 1),
-                    "workouts": wk_by_year.get(yr, 0),
-                    "encounters": enc_by_year.get(yr, 0),
-                }
-            )
+        if min_span_yr is not None and max_span_yr is not None:
+            for yr in range(min_span_yr, max_span_yr + 1):
+                rows = by_year.get(yr, [])
+                avg_kg = _avg([r["weight_kg"] for r in rows], 2)
+                avg_sleep_m = _avg([r["sleep_total_min"] for r in rows], 1)
+                yearly_summary.append(
+                    {
+                        "year": yr,
+                        "tracked_days": len(rows),
+                        "avg_weight_lb": round(avg_kg * 2.20462262, 1) if avg_kg is not None else None,
+                        "avg_body_fat_pct": _avg([r["body_fat_pct"] for r in rows], 1),
+                        "avg_steps": _avg([r["steps"] for r in rows], 0),
+                        "avg_sleep_hr": round(avg_sleep_m / 60.0, 2) if avg_sleep_m is not None else None,
+                        "avg_rhr": _avg([r["rhr_bpm"] for r in rows], 1),
+                        "avg_hrv": _avg([r["hrv_rmssd"] for r in rows], 1),
+                        "avg_vo2max": _avg([r["vo2max"] for r in rows], 1),
+                        "workouts": wk_by_year.get(yr, 0),
+                        "encounters": enc_by_year.get(yr, 0),
+                        "clinical_events": clin_by_year.get(yr, 0),
+                        "labs_count": labs_by_year.get(yr, 0),
+                    }
+                )
 
-        scoped = [m for m in all_merged if (year is None or m["year"] == year)]
+        scoped = [m for m in real_merged if (year is None or m["year"] == year)]
 
         # Adaptive series: daily when single year selected, monthly rollups when viewing All Years
         series: list[dict[str, Any]] = []
@@ -548,17 +653,24 @@ class HealthRepository:
                         "bmi": m["bmi"],
                         "steps": m["steps"],
                         "distance_mi": round(m["distance_m"] / 1609.344, 2) if m["distance_m"] is not None else None,
+                        "floors": m["floors"],
+                        "active_min_light": m["active_min_light"],
+                        "active_min_moderate": m["active_min_moderate"],
+                        "active_min_vigorous": m["active_min_vigorous"],
                         "sleep_hr": round(m["sleep_total_min"] / 60.0, 2) if m["sleep_total_min"] is not None else None,
                         "sleep_deep_min": m["sleep_deep_min"],
                         "sleep_rem_min": m["sleep_rem_min"],
                         "sleep_light_min": m["sleep_light_min"],
                         "sleep_awake_min": m["sleep_awake_min"],
+                        "sleep_efficiency": m["sleep_efficiency"],
                         "sleep_score": m["sleep_score"],
                         "readiness_score": m["readiness_score"],
                         "rhr_bpm": m["rhr_bpm"],
                         "hrv_rmssd": m["hrv_rmssd"],
                         "vo2max": m["vo2max"],
                         "spo2_avg": m["spo2_avg"],
+                        "resp_rate": m["resp_rate"],
+                        "temp_dev_c": m["temp_dev_c"],
                         "sources": m["sources"],
                     }
                 )
@@ -581,22 +693,30 @@ class HealthRepository:
                         "bmi": _avg([r["bmi"] for r in rows], 1),
                         "steps": _avg([r["steps"] for r in rows], 0),
                         "distance_mi": round(avg_dist_m / 1609.344, 2) if avg_dist_m is not None else None,
+                        "floors": _avg([r["floors"] for r in rows], 1),
+                        "active_min_light": _avg([r["active_min_light"] for r in rows], 0),
+                        "active_min_moderate": _avg([r["active_min_moderate"] for r in rows], 0),
+                        "active_min_vigorous": _avg([r["active_min_vigorous"] for r in rows], 0),
                         "sleep_hr": round(avg_sleep_m / 60.0, 2) if avg_sleep_m is not None else None,
                         "sleep_deep_min": _avg([r["sleep_deep_min"] for r in rows], 1),
                         "sleep_rem_min": _avg([r["sleep_rem_min"] for r in rows], 1),
                         "sleep_light_min": _avg([r["sleep_light_min"] for r in rows], 1),
                         "sleep_awake_min": _avg([r["sleep_awake_min"] for r in rows], 1),
+                        "sleep_efficiency": _avg([r["sleep_efficiency"] for r in rows], 1),
                         "sleep_score": _avg([r["sleep_score"] for r in rows], 1),
                         "readiness_score": _avg([r["readiness_score"] for r in rows], 1),
                         "rhr_bpm": _avg([r["rhr_bpm"] for r in rows], 1),
                         "hrv_rmssd": _avg([r["hrv_rmssd"] for r in rows], 1),
                         "vo2max": _avg([r["vo2max"] for r in rows], 1),
                         "spo2_avg": _avg([r["spo2_avg"] for r in rows], 1),
+                        "resp_rate": _avg([r["resp_rate"] for r in rows], 1),
+                        "temp_dev_c": _avg([r["temp_dev_c"] for r in rows], 2),
                     }
                 )
 
-        # Heatmap year (selected year, or latest year available)
-        heatmap_year = year if year is not None else (years_avail[0] if years_avail else None)
+        # Heatmap year (selected year if it has biometric days, otherwise latest biometric year)
+        biometric_years = sorted(by_year.keys(), reverse=True)
+        heatmap_year = year if (year is not None and year in by_year) else (biometric_years[0] if biometric_years else None)
         heatmap_days = [
             {
                 "date_day": m["date_day"],
@@ -605,7 +725,7 @@ class HealthRepository:
                 "rhr_bpm": m["rhr_bpm"],
                 "weight_lb": round(m["weight_kg"] * 2.20462262, 1) if m["weight_kg"] is not None else None,
             }
-            for m in all_merged
+            for m in real_merged
             if heatmap_year is not None and m["year"] == heatmap_year
         ]
 
@@ -620,23 +740,24 @@ class HealthRepository:
             clin_counts = {
                 r["record_type"]: int(r["cnt"])
                 for r in conn.execute(
-                    """
+                    f"""
                     SELECT record_type, COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) AS cnt
                     FROM health_clinical_records
+                    WHERE {self._NOISE_CLINICAL_SQL}
                     GROUP BY record_type
                     """
                 ).fetchall()
             }
             clin_span_row = conn.execute(
-                "SELECT MIN(year) AS min_yr, MAX(year) AS max_yr FROM health_clinical_records WHERE year > 0"
+                f"SELECT MIN(CAST(substr(date_day, 1, 4) AS INTEGER)) AS min_yr, MAX(CAST(substr(date_day, 1, 4) AS INTEGER)) AS max_yr FROM health_clinical_records WHERE length(date_day) >= 4 AND {self._NOISE_CLINICAL_SQL}"
             ).fetchone()
             all_clin_rows = [
                 dict(r)
                 for r in conn.execute(
-                    """
+                    f"""
                     SELECT id, item_id, record_type, date_day, year, name, value_text, institution, source_platform
                     FROM health_clinical_records
-                    WHERE record_type IN ('condition', 'procedure', 'encounter') AND name != ''
+                    WHERE record_type IN ('condition', 'procedure', 'encounter') AND name != '' AND {self._NOISE_CLINICAL_SQL}
                     GROUP BY CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END
                     ORDER BY date_day DESC
                     """
@@ -861,6 +982,24 @@ class HealthRepository:
             },
         )
 
+        major_milestones = [
+            {
+                "date_day": ev["date_day"],
+                "year_month": ev["date_day"][:7] if len(ev["date_day"]) >= 7 else f"{ev['date_day']}-06",
+                "short_label": (
+                    "L Knee TKR" if "total knee" in ev["name"].lower()
+                    else "R Knee ACL" if "right knee" in ev["name"].lower()
+                    else "R Shoulder" if "shoulder" in ev["name"].lower()
+                    else "L Knee ACL" if "left acl" in ev["name"].lower()
+                    else ev["name"][:22]
+                ),
+                "name": ev["name"],
+                "item_id": ev.get("item_id") or "",
+            }
+            for ev in psh_events
+            if len(ev.get("date_day") or "") >= 7
+        ]
+
         return {
             "selected_year": year,
             "available_years": years_avail,
@@ -873,6 +1012,7 @@ class HealthRepository:
                 "weight_min_lb": min(wt_lbs) if wt_lbs else None,
                 "weight_max_lb": max(wt_lbs) if wt_lbs else None,
                 "weight_days": len(wt_lbs),
+                "avg_body_fat_pct": _avg([m["body_fat_pct"] for m in scoped], 1),
                 "avg_steps": _avg(step_vals, 0),
                 "step_days": len(step_vals),
                 "avg_sleep_hr": round(avg_sleep_min / 60.0, 2) if avg_sleep_min is not None else None,
@@ -880,8 +1020,10 @@ class HealthRepository:
                 "avg_rhr": avg_rhr_all,
                 "rhr_days": len(rhr_vals),
                 "avg_hrv": _avg([m["hrv_rmssd"] for m in scoped], 1),
+                "avg_vo2max": _avg([m["vo2max"] for m in scoped], 1),
                 "total_workouts": wk_by_year.get(year, 0) if year is not None else total_workouts,
-                "total_clinical_records": total_clinical,
+                "total_clinical_records": clin_by_year.get(year, 0) if year is not None else total_clinical,
+                "abnormal_labs_count": abnormal_labs_count,
                 "clinical_counts": clin_counts,
             },
             "anatomy_regions": anatomy_regions,
@@ -889,6 +1031,7 @@ class HealthRepository:
             "series": series,
             "heatmap_days": heatmap_days,
             "encounters": encounters_for_overlay,
+            "major_milestones": major_milestones,
             "source_items": source_items,
         }
 
@@ -897,25 +1040,43 @@ class HealthRepository:
         *,
         year: int | None = None,
         activity_type: str = "",
+        q: str = "",
         limit: int = 200,
+        offset: int = 0,
     ) -> dict[str, Any]:
+        norm_act_sql = "CASE WHEN activity_type = 'Racquetball, competitive' THEN 'Racquetball' ELSE activity_type END"
         clauses: list[str] = []
         params: list[Any] = []
         if year is not None:
             clauses.append("substr(date_day, 1, 4) = ?")
             params.append(str(year))
         if activity_type:
-            clauses.append("activity_type = ?")
+            clauses.append(f"({norm_act_sql}) = ?")
             params.append(activity_type)
+        if q.strip():
+            like = f"%{q.strip()}%"
+            clauses.append("(activity_type LIKE ? OR date_day LIKE ? OR source_platform LIKE ?)")
+            params.extend([like, like, like])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
         with self.db.read() as conn:
+            summary_row = conn.execute(
+                f"""
+                SELECT
+                    COUNT(*) AS total_sessions,
+                    ROUND(COALESCE(SUM(duration_sec), 0) / 3600.0, 1) AS total_hours,
+                    ROUND(AVG(duration_sec) / 60.0, 0) AS avg_duration_min
+                FROM health_workouts
+                {where}
+                """,
+                params,
+            ).fetchone()
             by_activity = [
                 dict(r)
                 for r in conn.execute(
                     f"""
                     SELECT
-                        activity_type,
+                        {norm_act_sql} AS activity_type,
                         COUNT(*) AS count,
                         ROUND(COALESCE(SUM(duration_sec), 0) / 3600.0, 1) AS total_hours,
                         ROUND(COALESCE(SUM(calories), 0), 0) AS total_calories,
@@ -923,7 +1084,7 @@ class HealthRepository:
                         ROUND(AVG(avg_hr), 1) AS avg_hr
                     FROM health_workouts
                     {where}
-                    GROUP BY activity_type
+                    GROUP BY {norm_act_sql}
                     ORDER BY count DESC
                     """,
                     params,
@@ -949,33 +1110,42 @@ class HealthRepository:
                 dict(r)
                 for r in conn.execute(
                     f"""
-                    SELECT id, item_id, date_day, started_at, activity_type, duration_sec,
+                    SELECT id, item_id, date_day, started_at, {norm_act_sql} AS activity_type, duration_sec,
                            distance_m, calories, steps, avg_hr, peak_hr, source_platform
                     FROM health_workouts
                     {where}
                     ORDER BY date_day DESC, started_at DESC
-                    LIMIT ?
+                    LIMIT ? OFFSET ?
                     """,
-                    [*params, limit],
+                    [*params, limit, offset],
                 ).fetchall()
             ]
-        return {"by_activity": by_activity, "monthly": monthly, "workouts": rows}
+        return {
+            "total_count": int(summary_row["total_sessions"]) if summary_row else 0,
+            "summary": dict(summary_row) if summary_row else {"total_sessions": 0, "total_hours": 0, "avg_duration_min": 0},
+            "by_activity": by_activity,
+            "monthly": monthly,
+            "workouts": rows,
+        }
 
     def get_clinical(
         self,
         *,
         record_type: str = "",
         q: str = "",
+        provider: str = "",
+        abnormal_only: bool = False,
         year: int | None = None,
         limit: int = 300,
+        offset: int = 0,
     ) -> dict[str, Any]:
         with self.db.read() as conn:
             # 1. Longitudinal numeric lab sparklines (normalized across FollowMyHealth + Kaiser)
             lab_rows = conn.execute(
-                """
+                f"""
                 SELECT id, item_id, date_day, name, value_num, value_text, unit, ref_low, ref_high, abnormal_flag, source_platform, dedupe_key
                 FROM health_clinical_records
-                WHERE record_type = 'lab' AND value_num IS NOT NULL AND date_day != ''
+                WHERE record_type = 'lab' AND value_num IS NOT NULL AND date_day != '' AND {self._NOISE_CLINICAL_SQL}
                 GROUP BY CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END
                 ORDER BY date_day ASC
                 """
@@ -992,7 +1162,6 @@ class HealthRepository:
             for lname, pts in sorted(labs_grouped.items(), key=lambda kv: (-len(kv[1]), kv[0])):
                 if len(pts) < 2:
                     continue
-                # Deduplicate identical day+value points
                 seen_dv: set[tuple[str, float]] = set()
                 clean_pts: list[dict[str, Any]] = []
                 for p in pts:
@@ -1017,7 +1186,6 @@ class HealthRepository:
                 latest = clean_pts[-1]
                 prev = clean_pts[-2]
                 unit = next((p["unit"] for p in reversed(clean_pts) if p["unit"] and p["unit"] not in {"1", "(calc)"}), "")
-                # Prefer the most recent lab-provided reference range (preserving one-sided bounds like <=199 or >=40)
                 ref_low: float | None = None
                 ref_high: float | None = None
                 ref_source = "lab"
@@ -1042,6 +1210,7 @@ class HealthRepository:
                 lab_series.append(
                     {
                         "name": lname,
+                        "category": self._categorize_lab(lname),
                         "count": len(clean_pts),
                         "unit": unit,
                         "latest_value": latest["value"],
@@ -1057,34 +1226,161 @@ class HealthRepository:
                     }
                 )
 
-            # 2. Type counts
+            # 2. Type counts (excluding C-CDA noise)
             type_counts = {
                 r["record_type"]: int(r["cnt"])
                 for r in conn.execute(
-                    """
+                    f"""
                     SELECT record_type, COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) AS cnt
                     FROM health_clinical_records
+                    WHERE {self._NOISE_CLINICAL_SQL}
                     GROUP BY record_type
                     """
                 ).fetchall()
             }
 
-            # 3. Filtered records table (exclude raw C-CDA metadata noise tokens)
-            clauses: list[str] = [
-                "lower(name) NOT IN ('status', 'active', 'resolved', 'recurrence', 'criticality', 'narrative', 'units', 'medication instructions')"
+            # 3. Care Team / Providers summary
+            providers = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT provider, COUNT(DISTINCT CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END) AS count,
+                           MIN(NULLIF(date_day, '')) AS first_day, MAX(NULLIF(date_day, '')) AS last_day,
+                           MAX(institution) AS institution
+                    FROM health_clinical_records
+                    WHERE provider != '' AND {self._NOISE_CLINICAL_SQL}
+                    GROUP BY provider
+                    ORDER BY count DESC, last_day DESC
+                    LIMIT 30
+                    """
+                ).fetchall()
             ]
+
+            # 4. Longitudinal Clinical Vitals (Blood Pressure 2006–2026)
+            bp_rows = conn.execute(
+                """
+                SELECT date_day, name, value_num, value_text, source_platform, metadata_json
+                FROM health_clinical_records
+                WHERE record_type = 'vital' AND date_day != ''
+                  AND (lower(name) LIKE '%blood pressure%' OR lower(name) LIKE '%bp %')
+                ORDER BY date_day ASC
+                """
+            ).fetchall()
+            bp_by_day: dict[str, dict[str, Any]] = {}
+            for r in bp_rows:
+                day = r["date_day"]
+                nl = (r["name"] or "").lower()
+                entry = bp_by_day.setdefault(day, {"date_day": day, "systolic": None, "diastolic": None, "source_platform": r["source_platform"]})
+                if "systolic" in nl and r["value_num"] is not None:
+                    entry["systolic"] = float(r["value_num"])
+                elif "diastolic" in nl and r["value_num"] is not None:
+                    entry["diastolic"] = float(r["value_num"])
+                else:
+                    # Parse "106/67 mmHg" or metadata_json {"systolic": ..., "diastolic": ...}
+                    vtxt = r["value_text"] or ""
+                    m_bp = re.search(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", vtxt)
+                    if m_bp:
+                        entry["systolic"] = float(m_bp.group(1))
+                        entry["diastolic"] = float(m_bp.group(2))
+                    else:
+                        try:
+                            meta = json.loads(r["metadata_json"] or "{}")
+                            if meta.get("systolic") is not None:
+                                entry["systolic"] = float(meta["systolic"])
+                            if meta.get("diastolic") is not None:
+                                entry["diastolic"] = float(meta["diastolic"])
+                        except Exception:
+                            pass
+            blood_pressure_series = [
+                v for _, v in sorted(bp_by_day.items())
+                if v["systolic"] is not None or v["diastolic"] is not None
+            ]
+
+            # 5. Medications Summary (grouped cleanly)
+            med_rows = conn.execute(
+                f"""
+                SELECT id, item_id, date_day, name, status, institution, source_platform
+                FROM health_clinical_records
+                WHERE record_type = 'medication' AND {self._NOISE_CLINICAL_SQL}
+                GROUP BY CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END
+                ORDER BY date_day DESC
+                """
+            ).fetchall()
+            med_groups: dict[str, dict[str, Any]] = {}
+            for r in med_rows:
+                raw_name = (r["name"] or "").strip()
+                base_key = re.sub(r"\s*\([^)]*\)", "", raw_name).strip().lower()
+                base_key = re.sub(r"\s+", " ", base_key)
+                if not base_key:
+                    continue
+                grp = med_groups.get(base_key)
+                if not grp:
+                    med_groups[base_key] = {
+                        "name": raw_name,
+                        "count": 1,
+                        "first_day": r["date_day"],
+                        "last_day": r["date_day"],
+                        "status": r["status"] or "",
+                        "institution": r["institution"] or "",
+                        "item_id": r["item_id"],
+                    }
+                else:
+                    grp["count"] += 1
+                    if r["date_day"] and (not grp["first_day"] or r["date_day"] < grp["first_day"]):
+                        grp["first_day"] = r["date_day"]
+                    if r["date_day"] and (not grp["last_day"] or r["date_day"] > grp["last_day"]):
+                        grp["last_day"] = r["date_day"]
+            medications_summary = sorted(
+                med_groups.values(),
+                key=lambda x: (x["last_day"] or "", x["name"]),
+                reverse=True,
+            )[:40]
+
+            # 6. Immunizations chronological list
+            immunizations = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT id, item_id, date_day, name, institution, source_platform
+                    FROM health_clinical_records
+                    WHERE record_type = 'immunization' AND {self._NOISE_CLINICAL_SQL}
+                    GROUP BY CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END
+                    ORDER BY date_day DESC, name ASC
+                    """
+                ).fetchall()
+            ]
+
+            # 7. Filtered records table (exclude raw C-CDA metadata noise tokens)
+            clauses: list[str] = [self._NOISE_CLINICAL_SQL]
             params: list[Any] = []
             if record_type:
                 clauses.append("record_type = ?")
                 params.append(record_type)
             if year is not None:
-                clauses.append("year = ?")
-                params.append(year)
+                clauses.append("substr(date_day, 1, 4) = ?")
+                params.append(str(year))
+            if provider.strip():
+                clauses.append("provider = ?")
+                params.append(provider.strip())
+            if abnormal_only:
+                clauses.append("abnormal_flag IN ('high', 'low', 'abnormal', 'detected')")
             if q.strip():
                 like = f"%{q.strip()}%"
                 clauses.append("(name LIKE ? OR value_text LIKE ? OR provider LIKE ? OR institution LIKE ? OR status LIKE ?)")
                 params.extend([like, like, like, like, like])
             where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            total_records_count = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*) FROM (
+                        SELECT 1 FROM health_clinical_records
+                        {where}
+                        GROUP BY CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END
+                    )
+                    """,
+                    params,
+                ).fetchone()[0]
+            )
             records = [
                 dict(r)
                 for r in conn.execute(
@@ -1095,9 +1391,9 @@ class HealthRepository:
                     {where}
                     GROUP BY CASE WHEN dedupe_key != '' THEN dedupe_key ELSE CAST(id AS TEXT) END
                     ORDER BY CASE WHEN date_day = '' THEN 1 ELSE 0 END, date_day DESC, name ASC
-                    LIMIT ?
+                    LIMIT ? OFFSET ?
                     """,
-                    [*params, limit],
+                    [*params, limit, offset],
                 ).fetchall()
             ]
             for rec in records:
@@ -1122,7 +1418,7 @@ class HealthRepository:
                     rec["ref_label"] = ""
                     rec["ref_source"] = ""
 
-            # 4. 23andMe Genetic Reports
+            # 8. 23andMe Genetic Reports
             genetics = [
                 dict(r)
                 for r in conn.execute(
@@ -1137,8 +1433,13 @@ class HealthRepository:
             ]
 
         return {
-            "lab_series": lab_series[:36],
+            "lab_series": lab_series[:100],
             "type_counts": type_counts,
+            "total_count": total_records_count,
+            "providers": providers,
+            "blood_pressure_series": blood_pressure_series,
+            "medications_summary": medications_summary,
+            "immunizations": immunizations,
             "records": records,
             "genetics": genetics,
         }

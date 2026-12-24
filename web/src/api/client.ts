@@ -161,6 +161,7 @@ export interface ItemSummary {
   imported_at: string;
   updated_at: string;
   match_snippet?: string | null;
+  match_sources?: string[];
   preview_text?: string;
   tags?: ItemTag[];
   places?: string[];
@@ -172,6 +173,7 @@ export interface PersonRecord {
   normalized_name?: string;
   normalized_value?: string;
   is_primary_user?: boolean;
+  relationship?: string;
   item_count: number;
   date_min: string | null;
   date_max: string | null;
@@ -240,6 +242,7 @@ export interface SearchItemsResponse {
   total: number;
   offset: number;
   limit: number;
+  semantic_used?: boolean;
   items: ItemSummary[];
 }
 
@@ -250,6 +253,7 @@ export interface FacetCount {
 }
 
 export interface FacetsResponse {
+  filtered?: boolean;
   totals: { items: number; chunks: number; sources: number };
   domains: FacetCount[];
   sources?: FacetCount[];
@@ -257,13 +261,19 @@ export interface FacetsResponse {
   source_platforms: FacetCount[];
   extraction_statuses: FacetCount[];
   availability: FacetCount[];
+  privacy_labels?: FacetCount[];
   countries: FacetCount[];
   years: FacetCount[];
   top_people: { person_id: string; value: string; count: number; is_primary_user?: boolean }[];
+  top_concepts?: { concept_id: string; label: string; kind: string; count: number }[];
   top_tags: { tag_type: string; value: string; count: number }[];
   canonical_domains: string[];
   canonical_content_types: string[];
   canonical_platforms: string[];
+}
+
+export interface ItemsHistogramResponse {
+  years: { year: number; count: number }[];
 }
 
 export interface RuleResolvedConcept {
@@ -336,7 +346,51 @@ export interface AnalyticsFilterParams {
   time_to?: string | null;
   country?: string;
   tag?: string;
+  person_id?: string;
+  concept_id?: string;
   bbox?: string | null;
+}
+
+export interface OverviewTravelPin {
+  lat: number;
+  lon: number;
+  count: number;
+  country: string;
+  city: string;
+}
+
+export interface OverviewPhotoHighlight {
+  id: string;
+  title: string;
+  primary_date: string | null;
+  year: number | null;
+  source_platform: string;
+  place: string;
+}
+
+export interface OverviewOnThisDayFamilyEvent {
+  id: string;
+  event_type: 'birth' | 'death';
+  display_name: string;
+  kinship_label: string;
+  date: string;
+  year: number | null;
+  place: string;
+  is_deceased: boolean;
+  individual_id: string | null;
+  person_id: string | null;
+}
+
+export interface OverviewOnThisDayItem {
+  id: string;
+  title: string;
+  content_type: string;
+  source_platform: string;
+  domain: string;
+  primary_date: string;
+  year: number;
+  snippet: string | null;
+  has_thumbnail: boolean;
 }
 
 export interface AnalyticsOverviewResponse {
@@ -357,10 +411,76 @@ export interface AnalyticsOverviewResponse {
     unsupported_count: number;
     unclassified_count: number;
   };
+  pillars: {
+    finance: {
+      transactions: number;
+      accounts: number;
+      platforms: number;
+      min_year: number | null;
+      max_year: number | null;
+    };
+    health: {
+      daily_days: number;
+      workouts: number;
+      clinical_records: number;
+      min_year: number | null;
+      max_year: number | null;
+    };
+    genealogy: {
+      individuals: number;
+      families: number;
+      places_count: number;
+      has_dna: boolean;
+    };
+    travel: {
+      countries_count: number;
+      cities_count: number;
+      geotagged_items: number;
+      location_points: number;
+      track_points: number;
+    };
+  };
   top_domains: { domain: string; count: number; words: number }[];
   top_countries: { country: string; count: number }[];
   top_people: { person_id?: string; value: string; count: number; is_primary_user?: boolean }[];
+  top_tags: { concept_id: string; label: string; kind: string; count: number }[];
+  content_types: { content_type: string; count: number; words: number }[];
+  top_platforms: { source_platform: string; count: number; words: number }[];
   timeline_sparkline: { year: number; count: number }[];
+  timeline_stacked: {
+    year: number;
+    count: number;
+    words: number;
+    documents: number;
+    blog_posts: number;
+    communications: number;
+    transcripts: number;
+    photos_videos: number;
+    other: number;
+  }[];
+  curation_pulse: {
+    unreviewed_people_count: number;
+    unclassified_count: number;
+    duplicate_files: number;
+    missing_offline_count: number;
+    unsupported_count: number;
+    watched_sources_count: number;
+    total_sources_count: number;
+    last_scan_at: string | null;
+  };
+  on_this_day: {
+    month_day: string;
+    total_count: number;
+    distinct_years: number;
+    items: OverviewOnThisDayItem[];
+    family_events?: OverviewOnThisDayFamilyEvent[];
+  };
+  travel_pins: OverviewTravelPin[];
+  photo_highlights: {
+    total_photos: number;
+    mode: 'recent' | 'random';
+    items: OverviewPhotoHighlight[];
+  };
 }
 
 export interface AnalyticsTimelineResponse {
@@ -378,6 +498,92 @@ export interface AnalyticsTimelineResponse {
     transcripts: number;
     photos_videos: number;
     other: number;
+    words?: number;
+    workouts_count?: number;
+    transactions_count?: number;
+  }[];
+  milestones?: {
+    year: number;
+    date: string;
+    event_type: 'birth' | 'death' | 'marriage';
+    label: string;
+    individual_id: string | null;
+    person_id: string | null;
+  }[];
+}
+
+export interface AnalyticsTimelineYearReviewResponse {
+  year: number;
+  total_items: number;
+  total_words: number;
+  active_days_count: number;
+  monthly_series: {
+    month: number;
+    period: string;
+    total: number;
+    words: number;
+    documents: number;
+    blog_posts: number;
+    communications: number;
+    transcripts: number;
+    photos_videos: number;
+    other: number;
+  }[];
+  top_people: { person_id: string; display_name: string; count: number }[];
+  top_places: { city: string; country: string; label: string; count: number }[];
+  top_tags: { concept_id: string; label: string; count: number }[];
+  photo_highlights: { id: string; title: string; primary_date: string | null; place: string }[];
+  health: {
+    active_days: number;
+    avg_steps: number | null;
+    avg_sleep_min: number | null;
+    avg_rhr: number | null;
+    workouts_count: number;
+    clinical_count: number;
+  } | null;
+  finance: {
+    transactions_count: number;
+    total_spend: number;
+    total_income: number;
+  } | null;
+  family_events: {
+    id: string;
+    event_type: 'birth' | 'death' | 'marriage';
+    display_name: string;
+    kinship_label: string;
+    date: string;
+    place: string;
+    individual_id: string | null;
+    person_id: string | null;
+  }[];
+}
+
+export interface TimelineOnThisDayItem {
+  id: string;
+  title: string;
+  content_type: string;
+  source_platform: string;
+  domain: string;
+  primary_date: string;
+  year: number;
+  has_thumbnail: boolean;
+  word_count: number;
+  place: string;
+  snippet: string | null;
+  people: { person_id: string; display_name: string }[];
+}
+
+export interface AnalyticsTimelineOnThisDayResponse {
+  month_day: string;
+  total_items: number;
+  distinct_years: number;
+  family_events: TimelineDayFamilyEvent[];
+  years: {
+    year: number;
+    date: string;
+    total_count: number;
+    places: string[];
+    items: TimelineOnThisDayItem[];
   }[];
 }
 
@@ -417,29 +623,175 @@ export interface MapPin {
   sample_titles: string[];
 }
 
+export interface MapFlightArc {
+  id: number;
+  date_day: string | null;
+  visited_at: string | null;
+  from_lat: number;
+  from_lon: number;
+  to_lat: number;
+  to_lon: number;
+  from_city: string | null;
+  from_country: string | null;
+  distance_km: number;
+  duration_seconds: number | null;
+}
+
+export interface MapMobilityMode {
+  mode: string;
+  trips: number;
+  distance_km: number;
+  duration_hours: number;
+}
+
+export interface MapYearlyStat {
+  year: number;
+  days: number;
+  countries: number;
+  cities: number;
+  points: number;
+  flights: number;
+  distance_km: number;
+  media_items: number;
+}
+
+export interface MapTopPlace {
+  place_label: string;
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  visits: number;
+  days: number;
+  hours: number;
+  latitude: number | null;
+  longitude: number | null;
+  semantic_type: string | null;
+  is_home_or_work: boolean;
+}
+
+export interface MapMediaItem {
+  item_id: string;
+  title: string;
+  content_type: string;
+  source_platform: string | null;
+  date_day: string | null;
+  visited_at: string | null;
+  latitude: number;
+  longitude: number;
+  city: string | null;
+  country: string | null;
+  place_label: string | null;
+  has_thumbnail: boolean;
+}
+
+export interface MapTrip {
+  id: string;
+  title: string;
+  date_from: string;
+  date_to: string;
+  days_count: number;
+  year: number;
+  category: 'international' | 'domestic' | 'day_trip';
+  countries: string[];
+  regions: string[];
+  cities: string[];
+  center_lat: number;
+  center_lon: number;
+  bbox: [number, number, number, number];
+  max_distance_from_home_km: number;
+  flights_count: number;
+  distance_km: number;
+  visits_count: number;
+  media_count: number;
+  social_count: number;
+  cover_photo_id: string | null;
+  sample_photos: string[];
+}
+
+export interface AnalyticsMapTripsResponse {
+  home_base: {
+    city: string | null;
+    region: string | null;
+    country: string | null;
+    latitude: number;
+    longitude: number;
+  } | null;
+  trips: MapTrip[];
+  available_years: number[];
+}
+
+export interface AnalyticsMapFacetsResponse {
+  domains: FacetCount[];
+  content_types: FacetCount[];
+  source_platforms: FacetCount[];
+  countries: FacetCount[];
+  people: { id: string; label: string; count: number }[];
+  concepts: { id: string; label: string; count: number }[];
+}
+
 export interface AnalyticsMapResponse {
   total_points: number;
   geotagged_items: number;
   countries_count: number;
   cities_count: number;
+  regions_count?: number;
+  us_states_count?: number;
   year_bounds: { min_year: number | null; max_year: number | null };
   date_bounds?: { min_date: string | null; max_date: string | null };
+  kpi_summary?: {
+    tracked_days: number;
+    total_distance_km: number;
+    flights_count: number;
+    flights_km: number;
+    photos_videos_count: number;
+    social_posts_count: number;
+    us_states_count: number;
+    regions_count: number;
+    track_points_count: number;
+  };
   pins: MapPin[];
+  flights?: MapFlightArc[];
   countries: {
     country: string;
     item_count: number;
     point_count: number;
+    days_count?: number;
     min_year: number | null;
     max_year: number | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  }[];
+  regions?: {
+    region: string;
+    country: string;
+    item_count: number;
+    point_count: number;
+    days_count: number;
+    min_year: number | null;
+    max_year: number | null;
+    latitude: number | null;
+    longitude: number | null;
   }[];
   cities: {
     city: string;
     region: string | null;
     country: string | null;
     item_count: number;
+    point_count?: number;
+    days_count?: number;
     latitude: number | null;
     longitude: number | null;
   }[];
+  mobility_modes?: MapMobilityMode[];
+  yearly_stats?: MapYearlyStat[];
+  top_places?: MapTopPlace[];
+  source_breakdown?: {
+    source_platform: string;
+    source: string;
+    points: number;
+    items: number;
+  }[];
+  media_items?: MapMediaItem[];
 }
 
 export interface MapDetailEvent {
@@ -497,9 +849,25 @@ export interface AnalyticsMapDetailResponse {
     visits: number;
     activities: number;
     media_points: number;
+    social_posts?: number;
+    total_distance_km?: number;
     track_points: number;
     earliest_at: string | null;
     latest_at: string | null;
+  };
+  day_context?: {
+    health: {
+      days: number;
+      total_steps: number;
+      avg_steps: number | null;
+      avg_sleep_min: number | null;
+      workouts_count: number;
+      workout_types: string[];
+    };
+    finance: {
+      tx_count: number;
+      total_spend: number;
+    };
   };
 }
 
@@ -512,9 +880,72 @@ export interface TimelineFeedAttachment {
   word_count?: number;
 }
 
+export interface TimelineFeedPerson {
+  person_id: string;
+  display_name: string;
+  is_primary_user?: boolean;
+  count?: number;
+}
+
+export interface TimelineFeedTag {
+  concept_id: string;
+  label: string;
+}
+
+export interface TimelineDayHealthSummary {
+  steps: number | null;
+  sleep_total_min: number | null;
+  sleep_score: number | null;
+  rhr_bpm: number | null;
+  hrv_rmssd: number | null;
+  readiness_score: number | null;
+  weight_kg: number | null;
+  workouts_count: number;
+  workout_minutes: number;
+  workout_types: string[];
+}
+
+export interface TimelineDayFinanceSummary {
+  transactions_count: number;
+  total_spend: number;
+  total_income: number;
+}
+
+export interface TimelineDayFamilyEvent {
+  id: string;
+  event_type: 'birth' | 'death' | 'marriage';
+  display_name: string;
+  kinship_label: string;
+  year: number | null;
+  place: string;
+  is_deceased: boolean;
+  is_exact_year?: boolean;
+  individual_id: string | null;
+  person_id: string | null;
+}
+
+export interface TimelineDaySummary {
+  places: string[];
+  total_distance_meters: number | null;
+  photos_count: number;
+  visits_count: number;
+  comms_count: number;
+  people: TimelineFeedPerson[];
+  health: TimelineDayHealthSummary | null;
+  finance: TimelineDayFinanceSummary | null;
+  family_events: TimelineDayFamilyEvent[];
+}
+
 export interface TimelineFeedEntry {
-  entry_type: 'item' | 'location_event';
+  entry_type:
+    | 'item'
+    | 'location_event'
+    | 'health_workout'
+    | 'health_clinical'
+    | 'finance_transaction'
+    | 'family_event';
   location_id?: number;
+  record_id?: number;
   item_id: string;
   title: string;
   domain: string;
@@ -539,7 +970,31 @@ export interface TimelineFeedEntry {
   source?: string;
   has_thumbnail: boolean;
   word_count?: number;
+  snippet?: string | null;
+  people?: TimelineFeedPerson[];
+  tags?: TimelineFeedTag[];
   attachments?: TimelineFeedAttachment[];
+  // Health workout & clinical fields
+  calories?: number | null;
+  avg_hr?: number | null;
+  peak_hr?: number | null;
+  record_type?: string;
+  value_display?: string | null;
+  abnormal_flag?: string;
+  provider?: string;
+  institution?: string;
+  // Finance transaction fields
+  amount?: number;
+  account_name?: string;
+  category?: string;
+  memo?: string;
+  symbol?: string;
+  trade_action?: string;
+  // Family milestone fields
+  event_type?: 'birth' | 'death' | 'marriage';
+  kinship_label?: string;
+  individual_id?: string | null;
+  person_id?: string | null;
 }
 
 export interface TimelineFeedDay {
@@ -547,23 +1002,38 @@ export interface TimelineFeedDay {
   count: number;
   timed: TimelineFeedEntry[];
   all_day: TimelineFeedEntry[];
+  summary?: TimelineDaySummary;
 }
 
 export interface AnalyticsTimelineFeedResponse {
   date_from: string | null;
   date_to: string | null;
+  prev_active_day?: string | null;
+  next_active_day?: string | null;
   total_entries: number;
   days: TimelineFeedDay[];
 }
 
-export type DomainMetric = 'items' | 'words' | 'bytes';
+export interface AnalyticsTimelineActivityResponse {
+  year: number | null;
+  total_entries: number;
+  active_days_count: number;
+  max_day_count: number;
+  available_years: { year: number; count: number }[];
+  days: { date: string; count: number }[];
+  busiest_days: { date: string; count: number }[];
+}
+
+export type DomainMetric = 'items' | 'records' | 'words' | 'bytes';
 
 export interface DomainBreakdownRow {
   domain: string;
   item_count: number;
+  record_count: number;
   word_count: number;
   total_bytes: number;
   dated_count: number;
+  photo_count: number;
   min_year: number | null;
   max_year: number | null;
   duration_seconds: number;
@@ -584,10 +1054,76 @@ export interface PlatformBreakdownRow {
   content_types: { content_type: string; item_count: number }[];
 }
 
+export interface PlatformLifelineRow {
+  source_platform: string;
+  item_count: number;
+  min_year: number;
+  max_year: number;
+  domains: string[];
+  yearly: { year: number; count: number }[];
+}
+
+export interface DomainSpotlightPhoto {
+  id: string;
+  title: string;
+  primary_date: string | null;
+  year: number | null;
+  place: string | null;
+}
+
 export interface AnalyticsDomainsResponse {
   metric: DomainMetric;
+  summary: {
+    active_domains: number;
+    total_canonical_domains: number;
+    platforms_count: number;
+    sources_count: number;
+    total_items: number;
+    total_structured_records: number;
+    total_records: number;
+    total_words: number;
+    total_bytes: number;
+    dated_count: number;
+    dated_pct: number;
+    classified_count: number;
+    unclassified_count: number;
+    classified_pct: number;
+    total_duration_seconds: number;
+    min_year: number | null;
+    max_year: number | null;
+  };
+  pillars: {
+    finance: {
+      transactions: number;
+      accounts: number;
+      platforms: number;
+      min_year: number | null;
+      max_year: number | null;
+    };
+    health: {
+      daily_days: number;
+      workouts: number;
+      clinical_records: number;
+      total_records: number;
+      min_year: number | null;
+      max_year: number | null;
+    };
+    genealogy: {
+      individuals: number;
+      families: number;
+      places_count: number;
+      has_dna: boolean;
+    };
+    travel: {
+      location_points: number;
+      track_points: number;
+      countries_count: number;
+      cities_count: number;
+    };
+  };
   domains: DomainBreakdownRow[];
   platforms: PlatformBreakdownRow[];
+  platform_lifelines: PlatformLifelineRow[];
   content_types: {
     content_type: string;
     item_count: number;
@@ -600,6 +1136,18 @@ export interface AnalyticsDomainsResponse {
     item_count: number;
     total_bytes: number;
   }[];
+  classification_provenance: {
+    by_source: { domain_source: string; count: number }[];
+    unclassified_by_platform: {
+      source_platform: string;
+      item_count: number;
+      word_count: number;
+      total_bytes: number;
+      suggested_domain: string;
+    }[];
+    empty_canonical_domains: string[];
+  };
+  spotlight_photos: DomainSpotlightPhoto[];
   domain_series_keys: string[];
   domains_over_time: Record<string, number>[];
   platform_series_keys: string[];
@@ -854,6 +1402,8 @@ export interface HealthYearlyRow {
   avg_vo2max: number | null;
   workouts: number;
   encounters: number;
+  clinical_events: number;
+  labs_count: number;
 }
 
 export interface HealthSeriesPoint {
@@ -865,17 +1415,41 @@ export interface HealthSeriesPoint {
   bmi: number | null;
   steps: number | null;
   distance_mi: number | null;
+  floors: number | null;
+  active_min_light: number | null;
+  active_min_moderate: number | null;
+  active_min_vigorous: number | null;
   sleep_hr: number | null;
   sleep_deep_min: number | null;
   sleep_rem_min: number | null;
   sleep_light_min: number | null;
   sleep_awake_min: number | null;
+  sleep_efficiency: number | null;
   sleep_score: number | null;
   readiness_score: number | null;
   rhr_bpm: number | null;
   hrv_rmssd: number | null;
   vo2max: number | null;
   spo2_avg: number | null;
+  resp_rate: number | null;
+  temp_dev_c: number | null;
+  sources?: string[];
+}
+
+export interface HealthHeatmapDay {
+  date_day: string;
+  steps: number | null;
+  sleep_hr: number | null;
+  rhr_bpm: number | null;
+  weight_lb: number | null;
+}
+
+export interface HealthMajorMilestone {
+  date_day: string;
+  year_month: string;
+  short_label: string;
+  name: string;
+  item_id: string;
 }
 
 export interface HealthSourceItem {
@@ -886,6 +1460,9 @@ export interface HealthSourceItem {
   extraction_status: string;
   primary_date: string | null;
   word_count: number;
+  daily_count?: number;
+  workout_count?: number;
+  clinical_count?: number;
 }
 
 export interface HealthOverviewResponse {
@@ -893,12 +1470,14 @@ export interface HealthOverviewResponse {
   available_years: number[];
   archive_min_year: number | null;
   archive_max_year: number | null;
+  heatmap_year: number | null;
   kpis: {
     tracked_days: number;
     avg_weight_lb: number | null;
     weight_min_lb: number | null;
     weight_max_lb: number | null;
     weight_days: number;
+    avg_body_fat_pct: number | null;
     avg_steps: number | null;
     step_days: number;
     avg_sleep_hr: number | null;
@@ -906,17 +1485,27 @@ export interface HealthOverviewResponse {
     avg_rhr: number | null;
     rhr_days: number;
     avg_hrv: number | null;
+    avg_vo2max: number | null;
     total_workouts: number;
     total_clinical_records: number;
+    abnormal_labs_count: number;
     clinical_counts: Record<string, number>;
   };
   anatomy_regions: HealthAnatomyRegion[];
   yearly_summary: HealthYearlyRow[];
   series: HealthSeriesPoint[];
+  heatmap_days: HealthHeatmapDay[];
+  major_milestones: HealthMajorMilestone[];
   source_items: HealthSourceItem[];
 }
 
 export interface HealthWorkoutsResponse {
+  total_count: number;
+  summary: {
+    total_sessions: number;
+    total_hours: number;
+    avg_duration_min: number | null;
+  };
   by_activity: {
     activity_type: string;
     count: number;
@@ -944,6 +1533,7 @@ export interface HealthWorkoutsResponse {
 
 export interface HealthLabSeries {
   name: string;
+  category: string;
   count: number;
   unit: string;
   latest_value: number;
@@ -991,6 +1581,37 @@ export interface HealthClinicalRecord {
 export interface HealthClinicalResponse {
   lab_series: HealthLabSeries[];
   type_counts: Record<string, number>;
+  total_count: number;
+  providers: {
+    provider: string;
+    count: number;
+    first_day: string | null;
+    last_day: string | null;
+    institution: string;
+  }[];
+  blood_pressure_series: {
+    date_day: string;
+    systolic: number | null;
+    diastolic: number | null;
+    source_platform: string;
+  }[];
+  medications_summary: {
+    name: string;
+    count: number;
+    first_day: string;
+    last_day: string;
+    status: string;
+    institution: string;
+    item_id: string;
+  }[];
+  immunizations: {
+    id: number;
+    item_id: string;
+    date_day: string;
+    name: string;
+    institution: string;
+    source_platform: string;
+  }[];
   records: HealthClinicalRecord[];
   genetics: {
     id: number;
@@ -1105,9 +1726,26 @@ export interface ChatCitation {
   title: string;
   locator: string;
   domain: string;
+  content_type?: string;
+  source_platform?: string;
   primary_date: string | null;
   snippet: string;
   resolved: boolean;
+}
+
+export interface ChatToolSummary {
+  kind: 'finance' | 'health' | 'family' | 'travel' | 'timeline' | string;
+  title: string;
+  link: string;
+  metrics: { label: string; value: string }[];
+}
+
+export interface ChatToolCallRecord {
+  step?: number;
+  tool: string;
+  arguments: Record<string, unknown>;
+  sources_added?: number;
+  summary?: ChatToolSummary | null;
 }
 
 export interface ChatMessageRecord {
@@ -1117,7 +1755,7 @@ export interface ChatMessageRecord {
   content: string;
   reasoning_content: string;
   citations: ChatCitation[];
-  tool_calls: { step?: number; tool: string; arguments: Record<string, unknown>; sources_added?: number }[];
+  tool_calls: ChatToolCallRecord[];
   created_at: string;
 }
 
@@ -1300,6 +1938,8 @@ export interface GenealogyIndividual {
   has_local_photo: boolean;
   person_id: string | null;
   archive_item_count: number;
+  content_types?: Array<{ content_type: string; count: number }>;
+  sample_photos?: Array<{ id: string; title: string; primary_date: string | null }>;
   kinship_label: string;
   kinship_category: string;
 }
@@ -1316,6 +1956,17 @@ export interface GenealogyFamily {
   marriage_place: string;
 }
 
+export interface GenealogySourceItem {
+  id: string;
+  title: string;
+  source_platform: string;
+  content_type: string;
+  primary_date: string | null;
+  extension: string;
+  extraction_status: string;
+  individual_count: number;
+}
+
 export interface GenealogyTreeResponse {
   root_xref: string | null;
   individual_count: number;
@@ -1323,6 +1974,7 @@ export interface GenealogyTreeResponse {
   linked_count: number;
   individuals: GenealogyIndividual[];
   families: GenealogyFamily[];
+  source_items?: GenealogySourceItem[];
 }
 
 export interface GenealogyPlace {
@@ -1333,10 +1985,22 @@ export interface GenealogyPlace {
   events: Array<{
     event_type: string;
     year: string;
+    year_num?: number | null;
     person_name: string;
     individual_id: string;
     kinship_label: string;
   }>;
+}
+
+export interface GenealogyLivedPlace {
+  label: string;
+  city: string;
+  country: string;
+  lat: number;
+  lon: number;
+  item_count: number;
+  min_year: number | null;
+  max_year: number | null;
 }
 
 export interface GenealogyPlacesResponse {
@@ -1350,7 +2014,12 @@ export interface GenealogyPlacesResponse {
     to_lat: number;
     to_lon: number;
     count: number;
+    people?: string[];
+    min_year?: number | null;
+    max_year?: number | null;
   }>;
+  lived_places?: GenealogyLivedPlace[];
+  unmapped_places?: Array<{ raw_place: string; count: number }>;
 }
 
 export interface GenealogyMilestone {
@@ -1393,6 +2062,85 @@ export interface GenealogyHeritageResponse {
     copies: Record<string, Array<{ ancestry: string; start: number; end: number; color: string }>>;
   }>;
   source_items: Array<{ id: string; title: string; extension: string }>;
+  anchor_birth_year?: number;
+  health_genetics_count?: number;
+  tree_generations?: Array<{
+    generation: number;
+    label: string;
+    count: number;
+    min_year: number | null;
+    max_year: number | null;
+  }>;
+}
+
+export interface GenealogyOverviewResponse {
+  kpis: {
+    individual_count: number;
+    family_count: number;
+    linked_count: number;
+    max_generations: number;
+    min_birth_year: number | null;
+    max_birth_year: number | null;
+    archive_item_count: number;
+    archive_min_year: number | null;
+    archive_max_year: number | null;
+    photo_count: number;
+    geotagged_count: number;
+    places_count: number;
+    migration_arcs_count: number;
+    milestones_count: number;
+    has_dna: boolean;
+    health_genetics_count: number;
+  };
+  yearly_activity: Array<{
+    year: number;
+    photos_videos: number;
+    calls_voicemails: number;
+    sms_chats: number;
+    emails: number;
+    social_docs: number;
+    other: number;
+    total: number;
+  }>;
+  photo_highlights: {
+    total_photos: number;
+    items: Array<{
+      id: string;
+      title: string;
+      primary_date: string | null;
+      year: number | null;
+      place: string;
+      people_names: string[];
+    }>;
+  };
+  upcoming_events: Array<{
+    id: string;
+    event_type: 'birth' | 'marriage' | 'death';
+    display_name: string;
+    kinship_label: string;
+    month_day: string;
+    year: number | null;
+    days_until: number;
+    years_since: number | null;
+    is_deceased: boolean;
+    individual_id: string;
+    person_id: string | null;
+  }>;
+  top_connections: Array<{
+    individual_id: string;
+    person_id: string;
+    display_name: string;
+    kinship_label: string;
+    has_local_photo: boolean;
+    archive_item_count: number;
+    content_types: Array<{ content_type: string; count: number }>;
+  }>;
+  curation: {
+    missing_portraits_count: number;
+    unlinked_count: number;
+    unmapped_places_count: number;
+    unmapped_places: Array<{ raw_place: string; count: number }>;
+  };
 }
 
 export interface LifeDomainNode {
@@ -1488,6 +2236,24 @@ export interface FinanceSourceItem {
   tx_count: number;
 }
 
+export interface FinanceTaxDocument {
+  id: string;
+  title: string;
+  source_platform: string;
+  primary_date: string | null;
+  tax_year: number | null;
+  doc_kind: string;
+}
+
+export interface FinancePlatformLifeline {
+  platform: string;
+  tx_count: number;
+  min_date: string;
+  max_date: string;
+  min_year: number;
+  max_year: number;
+}
+
 export interface FinanceOverviewResponse {
   scope: string;
   totals: {
@@ -1501,44 +2267,99 @@ export interface FinanceOverviewResponse {
     max_date: string | null;
     account_count: number;
     symbol_count: number;
+    total_inflow?: number;
+    total_outflow?: number;
+    tax_doc_count?: number;
+    blank_category_count?: number;
   };
   yearly: {
     year: number;
     tx_count: number;
     biz_count: number;
+    personal_count?: number;
     inv_count: number;
+    quicken_count?: number;
+    mint_count?: number;
+    simplifi_count?: number;
+    schwab_count?: number;
     inflow: number;
     outflow: number;
+    net?: number;
   }[];
   available_years: number[];
+  platform_lifelines?: FinancePlatformLifeline[];
   account_groups: {
     account_type: string;
     tx_count: number;
     accounts: { name: string; tx_count: number; min_year: number; max_year: number }[];
   }[];
+  tax_documents?: FinanceTaxDocument[];
   source_items: FinanceSourceItem[];
+}
+
+export interface FinanceMerchantRow {
+  name: string;
+  visits: number;
+  spend: number;
+  first_date: string;
+  last_date: string;
+  category: string;
+}
+
+export interface FinanceRecurringRow {
+  name: string;
+  category: string;
+  months_count: number;
+  tx_count: number;
+  avg_amount: number;
+  total_spend: number;
+  first_date: string;
+  last_date: string;
+}
+
+export interface FinanceLargestExpenseRow {
+  id: number;
+  item_id: string;
+  tx_date: string;
+  account_name: string;
+  payee: string;
+  category: string;
+  amount: number;
+  source_platform: string;
 }
 
 export interface FinanceSpendingResponse {
   total_expenses: number;
   total_income: number;
   net_income: number;
+  savings_rate?: number | null;
+  avg_monthly_spend?: number;
+  avg_monthly_income?: number;
   categories: {
     name: string;
     amount: number;
     tx_count: number;
     subcategories: { name: string; amount: number; tx_count: number }[];
   }[];
-  all_categories: string[];
-  cashflow: { label: string; income: number; expenses: number; net: number }[];
-  merchants: {
+  income_categories?: {
     name: string;
-    visits: number;
-    spend: number;
-    first_date: string;
-    last_date: string;
-    category: string;
+    amount: number;
+    tx_count: number;
   }[];
+  all_categories: string[];
+  cashflow: {
+    label: string;
+    income: number;
+    expenses: number;
+    net: number;
+    savings_rate?: number | null;
+  }[];
+  merchants: FinanceMerchantRow[];
+  merchants_by_spend?: FinanceMerchantRow[];
+  trend_categories?: string[];
+  category_trends?: Record<string, number>[];
+  recurring?: FinanceRecurringRow[];
+  largest_expenses?: FinanceLargestExpenseRow[];
 }
 
 export interface FinanceSecurityRecord {
@@ -1554,6 +2375,7 @@ export interface FinanceSecurityRecord {
   sell_total: number;
   div_count: number;
   div_total: number;
+  trade_count?: number;
   accounts: string[];
   total_activity: number;
   trades: {
@@ -1573,6 +2395,25 @@ export interface FinanceInvestingResponse {
   total_securities: number;
   company_count: number;
   etf_count: number;
+  total_dividends?: number;
+  accounts_list?: string[];
+  available_years?: number[];
+  dividends_yearly?: { year: number; count: number; total: number }[];
+  activity_yearly?: {
+    year: number;
+    buy_count: number;
+    buy_total: number;
+    sell_count: number;
+    sell_total: number;
+    div_count: number;
+    div_total: number;
+  }[];
+  top_dividend_payers?: {
+    symbol: string;
+    name: string;
+    div_count: number;
+    div_total: number;
+  }[];
   securities: FinanceSecurityRecord[];
 }
 
@@ -1605,11 +2446,27 @@ export interface FinanceLedgerResponse {
   total: number;
   limit: number;
   offset: number;
+  summary?: {
+    total_inflow: number;
+    total_outflow: number;
+    net: number;
+  };
+  available_categories?: string[];
   items: FinanceLedgerItem[];
+}
+
+export interface UserGuideResponse {
+  title: string;
+  path: string;
+  absolute_path: string;
+  updated_at: string;
+  size_bytes: number;
+  content: string;
 }
 
 export const api = {
   getSystemStatus: () => apiFetch<SystemStatus>('/api/system/status'),
+  getUserGuide: () => apiFetch<UserGuideResponse>('/api/docs/user-guide'),
   listFs: (path = '', folders_only = false) =>
     apiFetch<FsListing>(`/api/system/fs${buildQueryString({ path, folders_only })}`),
   browsePath: (mode: 'folder' | 'file', initial_dir?: string, title?: string) =>
@@ -1672,6 +2529,26 @@ export const api = {
     return apiFetch<SearchItemsResponse>(`/api/items?${qs.toString()}`);
   },
   getFacets: () => apiFetch<FacetsResponse>('/api/items/facets'),
+  getFilteredFacets: (params: Record<string, string | number | boolean | undefined | null> = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') {
+        qs.set(k, String(v));
+      }
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<FacetsResponse>(`/api/items/facets${suffix}`);
+  },
+  getItemsHistogram: (params: Record<string, string | number | boolean | undefined | null> = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') {
+        qs.set(k, String(v));
+      }
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<ItemsHistogramResponse>(`/api/items/histogram${suffix}`);
+  },
   listPeople: (params: Record<string, string | number | boolean | undefined | null> = {}) => {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
@@ -1899,6 +2776,14 @@ export const api = {
     ),
 
   // Genealogy & DNA Heritage
+  getGenealogyOverview: (params?: { photo_mode?: 'recent' | 'random'; photo_seed?: number; today?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.photo_mode) qs.set('photo_mode', params.photo_mode);
+    if (params?.photo_seed !== undefined) qs.set('photo_seed', String(params.photo_seed));
+    if (params?.today) qs.set('today', params.today);
+    const suffix = qs.toString();
+    return apiFetch<GenealogyOverviewResponse>(`/api/genealogy/overview${suffix ? `?${suffix}` : ''}`);
+  },
   getGenealogyTree: (itemId?: string) =>
     apiFetch<GenealogyTreeResponse>(
       itemId ? `/api/genealogy/tree?item_id=${encodeURIComponent(itemId)}` : '/api/genealogy/tree',
@@ -1915,7 +2800,7 @@ export const api = {
     excluded_categories?: string;
     account_type?: string;
   }) => apiFetch<FinanceSpendingResponse>(`/api/finance/spending${buildQueryString(params)}`),
-  getFinanceInvesting: (params?: { q?: string; kind?: string }) =>
+  getFinanceInvesting: (params?: { q?: string; kind?: string; account?: string; year?: number | null }) =>
     apiFetch<FinanceInvestingResponse>(`/api/finance/investing${buildQueryString(params)}`),
   getFinanceLedger: (params?: {
     scope?: string;
@@ -1924,16 +2809,19 @@ export const api = {
     account_name?: string;
     category?: string;
     year?: number | null;
+    date_from?: string;
+    date_to?: string;
     q?: string;
     hide_transfers?: boolean;
+    sort?: string;
     limit?: number;
     offset?: number;
   }) => apiFetch<FinanceLedgerResponse>(`/api/finance/ledger${buildQueryString(params)}`),
   getHealthOverview: (year?: number | null) =>
     apiFetch<HealthOverviewResponse>(`/api/health/overview${buildQueryString({ year })}`),
-  getHealthWorkouts: (params?: { year?: number | null; activity_type?: string; limit?: number }) =>
+  getHealthWorkouts: (params?: { year?: number | null; activity_type?: string; q?: string; limit?: number; offset?: number }) =>
     apiFetch<HealthWorkoutsResponse>(`/api/health/workouts${buildQueryString(params)}`),
-  getHealthClinical: (params?: { record_type?: string; q?: string; year?: number | null; limit?: number }) =>
+  getHealthClinical: (params?: { record_type?: string; q?: string; provider?: string; abnormal_only?: boolean; year?: number | null; limit?: number; offset?: number }) =>
     apiFetch<HealthClinicalResponse>(`/api/health/clinical${buildQueryString(params)}`),
   getHealthDayVitals: (date_day: string) =>
     apiFetch<HealthDayVitalsResponse>(`/api/health/day${buildQueryString({ date_day })}`),
@@ -2150,27 +3038,57 @@ export const api = {
   getStorage: () => apiFetch<{ storage: StorageInfo; migrations: string[] }>('/api/storage'),
 
   // Phase 2 Analytics
-  getAnalyticsOverview: (filters?: AnalyticsFilterParams) =>
+  getAnalyticsOverview: (
+    filters?: AnalyticsFilterParams & {
+      include_self?: boolean;
+      on_this_day?: string;
+      otd_seed?: number;
+      photo_mode?: 'recent' | 'random';
+      photo_seed?: number;
+    },
+  ) =>
     apiFetch<AnalyticsOverviewResponse>(`/api/analytics/overview${buildQueryString(filters)}`),
   getAnalyticsTimeline: (params?: AnalyticsFilterParams & { granularity?: 'decade' | 'year' | 'month' }) =>
     apiFetch<AnalyticsTimelineResponse>(`/api/analytics/timeline${buildQueryString(params)}`),
-  getAnalyticsTimelineFeed: (params?: AnalyticsFilterParams & { sort?: 'asc' | 'desc'; limit?: number }) =>
+  getAnalyticsTimelineFeed: (
+    params?: AnalyticsFilterParams & {
+      include_items?: boolean;
+      include_locations?: boolean;
+      include_health?: boolean;
+      include_finance?: boolean;
+      include_family?: boolean;
+      sort?: 'asc' | 'desc';
+      limit?: number;
+    },
+  ) =>
     apiFetch<AnalyticsTimelineFeedResponse>(`/api/analytics/timeline/feed${buildQueryString(params)}`),
-  getAnalyticsMapFacets: () =>
-    apiFetch<{ domains: FacetCount[]; content_types: FacetCount[]; countries: FacetCount[] }>(
-      '/api/analytics/map/facets',
+  getAnalyticsTimelineActivity: (params?: AnalyticsFilterParams & { year?: number }) =>
+    apiFetch<AnalyticsTimelineActivityResponse>(`/api/analytics/timeline/activity${buildQueryString(params)}`),
+  getAnalyticsTimelineYearReview: (params: AnalyticsFilterParams & { year: number }) =>
+    apiFetch<AnalyticsTimelineYearReviewResponse>(`/api/analytics/timeline/year-review${buildQueryString(params)}`),
+  getAnalyticsTimelineOnThisDay: (
+    params?: AnalyticsFilterParams & { month_day?: string; limit_per_year?: number },
+  ) =>
+    apiFetch<AnalyticsTimelineOnThisDayResponse>(
+      `/api/analytics/timeline/on-this-day${buildQueryString(params)}`,
     ),
+  getAnalyticsMapFacets: () =>
+    apiFetch<AnalyticsMapFacetsResponse>('/api/analytics/map/facets'),
   getAnalyticsMap: (filters?: AnalyticsFilterParams) =>
     apiFetch<AnalyticsMapResponse>(`/api/analytics/map${buildQueryString(filters)}`),
   getAnalyticsMapDetail: (
     params?: AnalyticsFilterParams & { include_tracks?: boolean; max_events?: number; max_track_points?: number },
   ) => apiFetch<AnalyticsMapDetailResponse>(`/api/analytics/map/detail${buildQueryString(params)}`),
+  getAnalyticsMapTrips: (params?: { year?: number; category?: string; min_distance_km?: number }) =>
+    apiFetch<AnalyticsMapTripsResponse>(`/api/analytics/map/trips${buildQueryString(params)}`),
+  getWorldGeoJson: () => apiFetch<GeoJSON.FeatureCollection>('/api/analytics/world-geojson'),
   getAnalyticsDomains: (filters?: AnalyticsFilterParams & { metric?: DomainMetric }) =>
     apiFetch<AnalyticsDomainsResponse>(`/api/analytics/domains${buildQueryString(filters)}`),
   getAnalyticsHealth: (filters?: AnalyticsFilterParams) =>
     apiFetch<AnalyticsHealthResponse>(`/api/analytics/health${buildQueryString(filters)}`),
-  getAnalyticsMentions: (params?: AnalyticsFilterParams & { limit?: number }) =>
-    apiFetch<AnalyticsMentionsResponse>(`/api/analytics/mentions${buildQueryString(params)}`),
+  getAnalyticsMentions: (
+    params?: AnalyticsFilterParams & { include_self?: boolean; canonical_only?: boolean; limit?: number },
+  ) => apiFetch<AnalyticsMentionsResponse>(`/api/analytics/mentions${buildQueryString(params)}`),
   setupStorage: (target_dir: string) =>
     apiFetch<{ storage: StorageInfo }>('/api/storage/setup', {
       method: 'POST',
@@ -2222,6 +3140,11 @@ export const api = {
   getMCPInfo: () => apiFetch<MCPInfo>('/api/mcp/info'),
   listChatSessions: () => apiFetch<ChatSessionSummary[]>('/api/chat/sessions'),
   getChatSession: (sessionId: string) => apiFetch<ChatSessionDetail>(`/api/chat/sessions/${sessionId}`),
+  renameChatSession: (sessionId: string, title: string) =>
+    apiFetch<ChatSessionDetail>(`/api/chat/sessions/${sessionId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    }),
   deleteChatSession: (sessionId: string) =>
     apiFetch<{ deleted: boolean }>(`/api/chat/sessions/${sessionId}`, { method: 'DELETE' }),
   listAISuggestions: (status: 'pending' | 'approved' | 'rejected' | 'all' = 'pending') =>
@@ -2319,7 +3242,7 @@ export async function streamChatMessage(
   },
   handlers: {
     onSession?: (data: { session_id: string; title: string }) => void;
-    onToolCall?: (data: { step: number; tool: string; arguments: Record<string, unknown>; sources_added: number }) => void;
+    onToolCall?: (data: ChatToolCallRecord) => void;
     onRetrieval?: (data: { mode: string; sources: ChatCitation[] }) => void;
     onReasoning?: (delta: string) => void;
     onChunk?: (delta: string) => void;

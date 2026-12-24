@@ -352,7 +352,7 @@ export function getContentTypeBadge(contentType: string, sourcePlatform?: string
   }
   if (contentType === 'health_record') {
     const label = plat && plat !== 'local_file' ? formatSourcePlatform(plat) : 'Health Record';
-    return { label, className: 'bg-teal-50 text-teal-800 border-teal-200' };
+    return { label, className: 'bg-rose-50 text-rose-800 border-rose-200' };
   }
   if (contentType === 'transcript') {
     return { label: 'Transcript', className: 'bg-indigo-50 text-indigo-800 border-indigo-200' };

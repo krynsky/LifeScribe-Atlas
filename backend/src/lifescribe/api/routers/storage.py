@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from lifescribe import __version__
 from lifescribe.classify.rules import CONTENT_TYPES, SOURCE_PLATFORMS
 from lifescribe.db.repositories.items import VALID_PRIVACY_LABELS
 from lifescribe.db.repositories.sources import VALID_DELETE_POLICIES
@@ -284,7 +285,7 @@ def system_status(request: Request) -> dict[str, Any]:
     rt = request.app.state.runtime
     return {
         "app": "LifeScribe Atlas",
-        "version": "0.4.0",
+        "version": __version__,
         "phase": 4,
         "lan_auth_enabled": bool(getattr(request.app.state, "lan_token", "")),
         "storage": rt.storage.to_dict(),

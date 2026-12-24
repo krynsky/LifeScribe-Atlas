@@ -1,22 +1,37 @@
-import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownUp,
+  BarChart3,
   BookOpen,
+  Bot,
   Calendar,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Dna,
   ExternalLink,
+  FileText,
   GitFork,
   Globe2,
+  LayoutDashboard,
   Link2,
   MapPin,
   Search,
+  Unlink,
   Users,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+} from 'recharts';
 import {
   api,
   buildExplorerUrl,
@@ -24,11 +39,28 @@ import {
   type GenealogyIndividual,
   type GenealogyMilestone,
 } from '../api/client';
+import { FamilyDirectoryTab } from '../components/FamilyDirectoryTab';
+import { FamilyHeritageTab } from '../components/FamilyHeritageTab';
+import { FamilyOverviewTab } from '../components/FamilyOverviewTab';
 import { FamilyRootsMap } from '../components/FamilyRootsMap';
+import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../components/FilteredItemsDrawer';
+import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
+import { ReaderTimelineStrip } from '../components/ReaderTimelineStrip';
+import { computeAgeAtDate, formatContentType, formatSourcePlatform } from '../lib/labels';
 
 type ViewMode = 'hourglass' | 'ancestors' | 'descendants';
-type MainTab = 'tree' | 'milestones' | 'roots' | 'heritage';
+type MainTab = 'overview' | 'tree' | 'directory' | 'milestones' | 'roots' | 'heritage';
 type MilestoneEventFilter = 'all' | 'birth' | 'marriage' | 'death';
+
+const VALID_TABS = new Set<MainTab>(['overview', 'tree', 'directory', 'milestones', 'roots', 'heritage']);
+
+function resolveTabFromParams(params: URLSearchParams): MainTab {
+  const raw = params.get('tab') as MainTab | null;
+  if (raw && VALID_TABS.has(raw)) return raw;
+  // Deep links targeting a specific person/individual default to the Tree tab
+  if (params.get('individual') || params.get('person')) return 'tree';
+  return 'overview';
+}
 
 function displayCardName(ind: GenealogyIndividual): string {
   if (ind.given_name && ind.married_surname && ind.married_surname.toLowerCase() !== ind.surname.toLowerCase()) {
@@ -57,6 +89,15 @@ function yearOf(dateStr?: string | null): number | null {
   if (!dateStr) return null;
   const m = dateStr.match(/\b(1[5-9]\d{2}|20\d{2})\b/);
   return m ? Number(m[1]) : null;
+}
+
+function ancestorRowLabel(depth: number): string {
+  if (depth === 1) return 'Parents';
+  if (depth === 2) return 'Grandparents';
+  if (depth === 3) return 'Great-Grandparents';
+  const n = depth - 2;
+  const suffix = n === 2 ? 'nd' : n === 3 ? 'rd' : 'th';
+  return `${n}${suffix} Great-Grandparents`;
 }
 
 interface LifeFact {
@@ -105,7 +146,6 @@ function buildLifeFacts(
     }
   }
 
-  // Marriages & children from FAMS
   for (const fx of ind.fams || []) {
     const fam = families.find((f) => f.xref === fx);
     if (!fam) continue;
@@ -162,7 +202,7 @@ function buildLifeFacts(
   }
 
   facts.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  return facts.slice(0, 8);
+  return facts;
 }
 
 function PersonCard({
@@ -231,30 +271,63 @@ export function FamilyTreePage() {
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const tabParam = searchParams.get('tab');
-  const initialTab: MainTab =
-    tabParam === 'heritage'
-      ? 'heritage'
-      : tabParam === 'milestones'
-        ? 'milestones'
-        : tabParam === 'roots'
-          ? 'roots'
-          : 'tree';
-  const [tab, setTab] = useState<MainTab>(initialTab);
+  // Reactive URL-synced tab & selection
+  const tab = resolveTabFromParams(searchParams);
+  const urlIndividualId = searchParams.get('individual');
+  const urlPersonId = searchParams.get('person');
+
   const [viewMode, setViewMode] = useState<ViewMode>('hourglass');
+  const [ancestorDepth, setAncestorDepth] = useState<number>(6);
   const [zoom, setZoom] = useState(100);
   const [showBadges, setShowBadges] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [centerXref, setCenterXref] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('individual'));
+  const [selectedId, setSelectedId] = useState<string | null>(urlIndividualId);
+  const [showAllFacts, setShowAllFacts] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkSearch, setLinkSearch] = useState('');
+
+  // Overview photo highlights state
+  const [photoMode, setPhotoMode] = useState<'recent' | 'random'>('recent');
+  const [photoSeed, setPhotoSeed] = useState(0);
+
+  // Imported Family Sources expandable strip + on-page drawers
+  const [sourcesExpanded, setSourcesExpanded] = useState(false);
+  const [sourcePlatformFilter, setSourcePlatformFilter] = useState<string>('all');
+  const [inspectItemId, setInspectItemId] = useState<string | null>(null);
+  const [drawerReq, setDrawerReq] = useState<FilteredItemsDrawerRequest | null>(null);
 
   // Milestones subpage state
   const [milestoneScope, setMilestoneScope] = useState<'immediate' | 'all'>('all');
   const [milestoneEventFilter, setMilestoneEventFilter] = useState<MilestoneEventFilter>('all');
+  const [milestoneDecadeFilter, setMilestoneDecadeFilter] = useState<string | null>(null);
   const [milestoneSearch, setMilestoneSearch] = useState('');
   const [milestoneSort, setMilestoneSort] = useState<'asc' | 'desc'>('asc');
+
+  useEffect(() => {
+    if (urlIndividualId) setSelectedId(urlIndividualId);
+  }, [urlIndividualId]);
+
+  useEffect(() => {
+    setShowAllFacts(false);
+  }, [selectedId]);
+
+  const { data: facets } = useQuery({
+    queryKey: ['item-facets'],
+    queryFn: () => api.getFacets(),
+  });
+
+  const { data: profile } = useQuery({
+    queryKey: ['profile'],
+    queryFn: api.getProfile,
+    staleTime: 60000,
+  });
+
+  const { data: overviewData, isLoading: isOverviewLoading } = useQuery({
+    queryKey: ['genealogy-overview', photoMode, photoSeed],
+    queryFn: () => api.getGenealogyOverview({ photo_mode: photoMode, photo_seed: photoSeed }),
+    placeholderData: (prev) => prev,
+  });
 
   const { data: tree, isLoading } = useQuery({
     queryKey: ['genealogy-tree'],
@@ -288,6 +361,7 @@ export function FamilyTreePage() {
     onSuccess: () => {
       setLinkOpen(false);
       qc.invalidateQueries({ queryKey: ['genealogy-tree'] });
+      qc.invalidateQueries({ queryKey: ['genealogy-overview'] });
       qc.invalidateQueries({ queryKey: ['people'] });
     },
   });
@@ -300,18 +374,16 @@ export function FamilyTreePage() {
 
   const activeCenterXref = useMemo(() => {
     if (centerXref && byXref.has(centerXref)) return centerXref;
-    const personParam = searchParams.get('person');
-    if (personParam && tree?.individuals) {
-      const hit = tree.individuals.find((i) => i.person_id === personParam);
+    if (urlPersonId && tree?.individuals) {
+      const hit = tree.individuals.find((i) => i.person_id === urlPersonId);
       if (hit) return hit.xref;
     }
-    const indParam = searchParams.get('individual');
-    if (indParam && tree?.individuals) {
-      const hit = tree.individuals.find((i) => i.id === indParam);
+    if (urlIndividualId && tree?.individuals) {
+      const hit = tree.individuals.find((i) => i.id === urlIndividualId);
       if (hit) return hit.xref;
     }
     return tree?.root_xref || null;
-  }, [centerXref, byXref, searchParams, tree]);
+  }, [centerXref, byXref, urlPersonId, urlIndividualId, tree]);
 
   const selectedInd = useMemo(() => {
     if (!tree?.individuals?.length) return null;
@@ -319,15 +391,60 @@ export function FamilyTreePage() {
       const hit = tree.individuals.find((i) => i.id === selectedId);
       if (hit) return hit;
     }
-    const personParam = searchParams.get('person');
-    if (personParam) {
-      const hit = tree.individuals.find((i) => i.person_id === personParam);
+    if (urlPersonId) {
+      const hit = tree.individuals.find((i) => i.person_id === urlPersonId);
       if (hit) return hit;
     }
     return (activeCenterXref ? byXref.get(activeCenterXref) : null) || tree.individuals[0];
-  }, [tree, selectedId, searchParams, activeCenterXref, byXref]);
+  }, [tree, selectedId, urlPersonId, activeCenterXref, byXref]);
 
-  // Build generational rows relative to activeCenterXref
+  // Histogram sparkline for the currently selected linked relative
+  const { data: selectedHist } = useQuery({
+    queryKey: ['family-person-histogram', selectedInd?.person_id],
+    queryFn: () =>
+      api.getItemsHistogram({ person_id: selectedInd!.person_id!, exclude_containers: true }),
+    enabled: tab === 'tree' && Boolean(selectedInd?.person_id),
+    staleTime: 30000,
+  });
+
+  // Immediate family relations for quick traversal inside the right-hand drawer
+  const selectedRelations = useMemo(() => {
+    if (!selectedInd || !tree) return { parents: [], spouses: [], siblings: [], children: [] };
+    const families = tree.families;
+    const parents: GenealogyIndividual[] = [];
+    const spouses: GenealogyIndividual[] = [];
+    const siblings: GenealogyIndividual[] = [];
+    const children: GenealogyIndividual[] = [];
+
+    for (const fx of selectedInd.famc) {
+      const f = families.find((fam) => fam.xref === fx);
+      if (!f) continue;
+      for (const px of [f.husband_xref, f.wife_xref]) {
+        const p = px ? byXref.get(px) : undefined;
+        if (p && !parents.some((x) => x.xref === p.xref)) parents.push(p);
+      }
+      for (const cx of f.children_xrefs) {
+        if (cx === selectedInd.xref) continue;
+        const s = byXref.get(cx);
+        if (s && !siblings.some((x) => x.xref === s.xref)) siblings.push(s);
+      }
+    }
+
+    for (const fx of selectedInd.fams) {
+      const f = families.find((fam) => fam.xref === fx);
+      if (!f) continue;
+      const sx = f.husband_xref === selectedInd.xref ? f.wife_xref : f.husband_xref;
+      const sp = sx ? byXref.get(sx) : undefined;
+      if (sp && !spouses.some((x) => x.xref === sp.xref)) spouses.push(sp);
+      for (const cx of f.children_xrefs) {
+        const c = byXref.get(cx);
+        if (c && !children.some((x) => x.xref === c.xref)) children.push(c);
+      }
+    }
+    return { parents, spouses, siblings, children };
+  }, [selectedInd, tree, byXref]);
+
+  // Build generational rows relative to activeCenterXref (configurable ancestor depth!)
   const generationRows = useMemo(() => {
     if (!tree || !activeCenterXref) return [];
     const families = tree.families;
@@ -380,50 +497,51 @@ export function FamilyTreePage() {
 
     const rows: Array<{ label: string; groups: Array<{ title?: string; members: GenealogyIndividual[] }> }> = [];
 
-    // Ancestor rows (up to 3 generations above center)
+    // Dynamic ancestor rows up to ancestorDepth (supports Gen 1..8, e.g., 4th Great-Grandparents!)
     if (viewMode === 'hourglass' || viewMode === 'ancestors') {
-      const parents = getParents(center.xref);
-      const grandparents: GenealogyIndividual[] = [];
-      for (const p of parents) {
-        for (const gp of getParents(p.xref)) {
-          if (!grandparents.some((x) => x.xref === gp.xref)) grandparents.push(gp);
-        }
-      }
-      const greatGrandparents: GenealogyIndividual[] = [];
-      for (const gp of grandparents) {
-        for (const ggp of getParents(gp.xref)) {
-          if (!greatGrandparents.some((x) => x.xref === ggp.xref)) greatGrandparents.push(ggp);
-        }
-      }
+      const levels: Array<{ depth: number; members: GenealogyIndividual[] }> = [];
+      let frontier: GenealogyIndividual[] = [center];
+      const seenAnc = new Set<string>([center.xref]);
 
-      if (greatGrandparents.length > 0) {
-        rows.push({ label: 'Great-Grandparents', groups: [{ members: greatGrandparents }] });
-      }
-      if (grandparents.length > 0) {
-        rows.push({ label: 'Grandparents', groups: [{ members: grandparents }] });
-      }
-      if (parents.length > 0) {
-        // Multi-marriage aware parent row: include other spouses (e.g. stepmother) flanking the parent!
-        const parentRowMembers: GenealogyIndividual[] = [];
-        for (const p of parents) {
-          for (const sp of getSpouses(p.xref)) {
-            if (!parents.some((x) => x.xref === sp.xref) && !parentRowMembers.some((x) => x.xref === sp.xref)) {
-              parentRowMembers.push(sp);
+      for (let d = 1; d <= ancestorDepth; d++) {
+        const nextLevel: GenealogyIndividual[] = [];
+        for (const node of frontier) {
+          for (const p of getParents(node.xref)) {
+            if (!seenAnc.has(p.xref)) {
+              seenAnc.add(p.xref);
+              nextLevel.push(p);
             }
           }
-          if (!parentRowMembers.some((x) => x.xref === p.xref)) {
-            parentRowMembers.push(p);
-          }
         }
-        rows.push({ label: 'Parents', groups: [{ members: parentRowMembers }] });
+        if (nextLevel.length === 0) break;
+        levels.push({ depth: d, members: nextLevel });
+        frontier = nextLevel;
+      }
+
+      for (const lvl of [...levels].reverse()) {
+        if (lvl.depth === 1) {
+          // Multi-marriage aware parent row: include stepparents flanking the parent
+          const parentRowMembers: GenealogyIndividual[] = [];
+          for (const p of lvl.members) {
+            for (const sp of getSpouses(p.xref)) {
+              if (!lvl.members.some((x) => x.xref === sp.xref) && !parentRowMembers.some((x) => x.xref === sp.xref)) {
+                parentRowMembers.push(sp);
+              }
+            }
+            if (!parentRowMembers.some((x) => x.xref === p.xref)) {
+              parentRowMembers.push(p);
+            }
+          }
+          rows.push({ label: ancestorRowLabel(1), groups: [{ members: parentRowMembers }] });
+        } else {
+          rows.push({ label: ancestorRowLabel(lvl.depth), groups: [{ members: lvl.members }] });
+        }
       }
     }
 
     // Focus generation: Center + spouses + full & half siblings (with their spouses)
     const focusGroups: Array<{ title?: string; members: GenealogyIndividual[] }> = [];
     const seenFocus = new Set<string>();
-
-    // Collect siblings from parents' marriages
     const parents = getParents(center.xref);
     const siblings: GenealogyIndividual[] = [];
     for (const p of parents) {
@@ -434,12 +552,10 @@ export function FamilyTreePage() {
       }
     }
 
-    // Center + spouse(s)
     const centerUnit = [center, ...getSpouses(center.xref)];
     centerUnit.forEach((m) => seenFocus.add(m.xref));
     focusGroups.push({ title: 'Focus', members: centerUnit });
 
-    // Sibling units
     for (const sib of siblings) {
       if (seenFocus.has(sib.xref)) continue;
       const unit = [sib, ...getSpouses(sib.xref)].filter((m) => !seenFocus.has(m.xref));
@@ -450,7 +566,7 @@ export function FamilyTreePage() {
     }
     rows.push({ label: 'Focus Generation', groups: focusGroups });
 
-    // Descendant rows (children + nieces/nephews, then grandchildren)
+    // Descendant rows
     if (viewMode === 'hourglass' || viewMode === 'descendants') {
       const childGroups: Array<{ title?: string; members: GenealogyIndividual[] }> = [];
       const myKids = getChildren(center.xref);
@@ -479,7 +595,7 @@ export function FamilyTreePage() {
     }
 
     return rows;
-  }, [tree, activeCenterXref, byXref, viewMode]);
+  }, [tree, activeCenterXref, byXref, viewMode, ancestorDepth]);
 
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -505,17 +621,19 @@ export function FamilyTreePage() {
     setLinkOpen(false);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
+      next.set('tab', 'tree');
       next.set('individual', ind.id);
       return next;
     });
   };
 
   const handleTabChange = (nextTab: MainTab) => {
-    setTab(nextTab);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (nextTab === 'tree') {
+      if (nextTab === 'overview') {
         next.delete('tab');
+        next.delete('individual');
+        next.delete('person');
       } else {
         next.set('tab', nextTab);
       }
@@ -530,15 +648,15 @@ export function FamilyTreePage() {
       setSelectedId(hit.id);
     }
     setLinkOpen(false);
-    setTab('tree');
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.delete('tab');
+      next.set('tab', 'tree');
       if (individualId) next.set('individual', individualId);
       return next;
     });
   };
 
+  // Milestones memos + decade histogram
   const allMilestones = milestonesData?.milestones || [];
   const immediateMilestoneCount = useMemo(
     () => allMilestones.filter((m) => m.scope === 'immediate').length,
@@ -562,10 +680,26 @@ export function FamilyTreePage() {
     return { birth, marriage, death };
   }, [scopeMilestones]);
 
+  const milestoneDecadeChart = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of scopeMilestones) {
+      if (milestoneEventFilter !== 'all' && m.event_type !== milestoneEventFilter) continue;
+      const dec = `${Math.floor(m.year / 10) * 10}s`;
+      counts.set(dec, (counts.get(dec) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([decade, count]) => ({ decade, count }));
+  }, [scopeMilestones, milestoneEventFilter]);
+
   const filteredMilestones = useMemo(() => {
     const q = milestoneSearch.trim().toLowerCase();
     const list = scopeMilestones.filter((m) => {
       if (milestoneEventFilter !== 'all' && m.event_type !== milestoneEventFilter) return false;
+      if (milestoneDecadeFilter) {
+        const dec = `${Math.floor(m.year / 10) * 10}s`;
+        if (dec !== milestoneDecadeFilter) return false;
+      }
       if (!q) return true;
       return (
         m.title.toLowerCase().includes(q) ||
@@ -579,7 +713,7 @@ export function FamilyTreePage() {
       const cmp = a.date.localeCompare(b.date) || a.title.localeCompare(b.title);
       return milestoneSort === 'asc' ? cmp : -cmp;
     });
-  }, [scopeMilestones, milestoneEventFilter, milestoneSearch, milestoneSort]);
+  }, [scopeMilestones, milestoneEventFilter, milestoneDecadeFilter, milestoneSearch, milestoneSort]);
 
   const milestonesByDecade = useMemo(() => {
     const groups: Array<{ decade: string; items: GenealogyMilestone[] }> = [];
@@ -598,17 +732,29 @@ export function FamilyTreePage() {
     return groups;
   }, [filteredMilestones]);
 
+  const archiveMinYr = overviewData?.kpis.archive_min_year ?? 1960;
+
   return (
     <div className="space-y-5">
-      {/* Header + Subpage Tabs */}
+      {/* Header + 6 Top-Level Subpage Tabs */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-stone-900">Family</h1>
           <p className="mt-0.5 text-xs text-stone-500">
-            Visual kinship graph, chronological milestones, ancestral roots map, and DNA heritage reports linked to your archive.
+            Family archive hub, visual kinship tree, full relatives directory, milestones, ancestral roots map, and DNA heritage.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-stone-200 bg-white p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-white p-1">
+          <button
+            type="button"
+            onClick={() => handleTabChange('overview')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              tab === 'overview' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <LayoutDashboard className="h-3.5 w-3.5" />
+            Overview
+          </button>
           <button
             type="button"
             onClick={() => handleTabChange('tree')}
@@ -618,6 +764,16 @@ export function FamilyTreePage() {
           >
             <GitFork className="h-3.5 w-3.5" />
             Family Tree
+          </button>
+          <button
+            type="button"
+            onClick={() => handleTabChange('directory')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              tab === 'directory' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            Directory
             {tree && <span className="opacity-75">({tree.individual_count})</span>}
           </button>
           <button
@@ -655,7 +811,176 @@ export function FamilyTreePage() {
         </div>
       </div>
 
-      {tab === 'tree' ? (
+      {/* Contextual Expandable Banner: Imported Family Sources (matches Health & Finance pattern) */}
+      {(() => {
+        const sourceItems = tree?.source_items || [];
+        const platformNames = Array.from(
+          new Set(sourceItems.map((it) => formatSourcePlatform(it.source_platform))),
+        ).sort((a, b) => a.localeCompare(b));
+        const filteredSources =
+          sourcePlatformFilter === 'all'
+            ? sourceItems
+            : sourceItems.filter((it) => formatSourcePlatform(it.source_platform) === sourcePlatformFilter);
+
+        return (
+          <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setSourcesExpanded((v) => !v)}
+              className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-stone-50/70"
+            >
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <FileText className="h-4 w-4 text-teal-700" />
+                  <span className="text-sm font-semibold text-stone-900">Imported Family Sources</span>
+                  <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 ring-1 ring-teal-200/70">
+                    {sourceItems.length} {sourceItems.length === 1 ? 'Item' : 'Items'} · {platformNames.length}{' '}
+                    {platformNames.length === 1 ? 'Platform' : 'Platforms'}
+                  </span>
+                </div>
+                {platformNames.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {platformNames.map((plat) => (
+                      <span
+                        key={plat}
+                        className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-stone-600"
+                      >
+                        {plat}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700">
+                {sourcesExpanded ? 'Hide Sources' : 'Inspect All Sources'}
+                {sourcesExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </span>
+            </button>
+
+            {sourcesExpanded && (
+              <div className="border-t border-stone-200 bg-stone-50/50 px-4 py-3">
+                {sourceItems.length === 0 ? (
+                  <p className="py-2 text-xs text-stone-500">
+                    No family or genealogy source files imported yet.
+                  </p>
+                ) : (
+                  <>
+                    {platformNames.length > 1 && (
+                      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSourcePlatformFilter('all')}
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                            sourcePlatformFilter === 'all'
+                              ? 'border-teal-700 bg-teal-700 text-white'
+                              : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
+                          }`}
+                        >
+                          All ({sourceItems.length})
+                        </button>
+                        {platformNames.map((plat) => {
+                          const cnt = sourceItems.filter((it) => formatSourcePlatform(it.source_platform) === plat).length;
+                          const active = sourcePlatformFilter === plat;
+                          return (
+                            <button
+                              key={plat}
+                              type="button"
+                              onClick={() => setSourcePlatformFilter(active ? 'all' : plat)}
+                              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                                active
+                                  ? 'border-teal-700 bg-teal-700 text-white'
+                                  : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
+                              }`}
+                            >
+                              {plat} ({cnt})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div className="max-h-[420px] overflow-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 z-10 border-b border-stone-200 bg-stone-50 text-[11px] uppercase text-stone-500">
+                          <tr>
+                            <th className="px-2 py-2">Source Title</th>
+                            <th className="px-2 py-2">Platform</th>
+                            <th className="px-2 py-2">Type</th>
+                            <th className="px-2 py-2 text-right">Records</th>
+                            <th className="px-2 py-2">Date</th>
+                            <th className="px-2 py-2 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100">
+                          {filteredSources.map((item) => (
+                            <tr key={item.id} className="hover:bg-white">
+                              <td className="px-2 py-2 font-medium text-stone-900">{item.title}</td>
+                              <td className="px-2 py-2 text-stone-600">{formatSourcePlatform(item.source_platform)}</td>
+                              <td className="px-2 py-2 text-stone-500">
+                                {item.extension.toLowerCase() === '.ged'
+                                  ? 'GEDCOM Family Tree'
+                                  : formatContentType(item.content_type)}
+                              </td>
+                              <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums text-stone-500">
+                                {item.individual_count > 0 ? `${item.individual_count.toLocaleString()} people` : '—'}
+                              </td>
+                              <td className="px-2 py-2 font-mono text-[11px] text-stone-500">
+                                {item.primary_date?.slice(0, 10) || '—'}
+                              </td>
+                              <td className="px-2 py-2 text-right">
+                                <div className="inline-flex items-center gap-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectItemId(item.id)}
+                                    className="font-medium text-teal-700 hover:underline"
+                                  >
+                                    Inspect
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate(`/reader?item=${encodeURIComponent(item.id)}`)}
+                                    className="inline-flex items-center gap-1 font-medium text-stone-600 hover:text-stone-900"
+                                  >
+                                    <BookOpen className="h-3.5 w-3.5" />
+                                    Reader
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
+      {/* TAB 1: FAMILY OVERVIEW */}
+      {tab === 'overview' ? (
+        <FamilyOverviewTab
+          data={overviewData}
+          isLoading={isOverviewLoading}
+          photoMode={photoMode}
+          onPhotoModeChange={setPhotoMode}
+          onShufflePhotos={() => setPhotoSeed((s) => s + 1)}
+          onSwitchTab={handleTabChange}
+          onJumpToTree={handleJumpToTree}
+          onOpenDrawer={setDrawerReq}
+          onInspectItem={setInspectItemId}
+        />
+      ) : tab === 'directory' ? (
+        /* TAB 3: FULL-WIDTH RELATIVES DIRECTORY */
+        <FamilyDirectoryTab
+          individuals={tree?.individuals || []}
+          isLoading={isLoading}
+          onJumpToTree={handleJumpToTree}
+          onOpenDrawer={setDrawerReq}
+        />
+      ) : tab === 'tree' ? (
+        /* TAB 2: FAMILY TREE */
         isLoading ? (
           <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center text-sm text-stone-500">
             Loading family tree…
@@ -674,23 +999,39 @@ export function FamilyTreePage() {
             <div className="flex flex-col rounded-2xl border border-stone-200 bg-white shadow-xs lg:col-span-8">
               {/* Compact Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-4 py-3">
-                <div className="flex items-center gap-1 rounded-lg bg-stone-100 p-0.5">
-                  {(['hourglass', 'ancestors', 'descendants'] as ViewMode[]).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setViewMode(m)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium capitalize transition ${
-                        viewMode === m ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600 hover:text-stone-900'
-                      }`}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1 rounded-lg bg-stone-100 p-0.5">
+                    {(['hourglass', 'ancestors', 'descendants'] as ViewMode[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setViewMode(m)}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium capitalize transition ${
+                          viewMode === m ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+
+                  {viewMode !== 'descendants' && (
+                    <select
+                      value={ancestorDepth}
+                      onChange={(e) => setAncestorDepth(Number(e.target.value))}
+                      className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-medium text-stone-700"
+                      aria-label="Ancestor depth"
+                      title="Generations above focus person"
                     >
-                      {m}
-                    </button>
-                  ))}
+                      <option value={3}>3 Ancestor Gens</option>
+                      <option value={5}>5 Ancestor Gens</option>
+                      <option value={8}>All Generations</option>
+                    </select>
+                  )}
                 </div>
 
                 {/* Relative Search */}
-                <div className="relative min-w-[180px] flex-1 max-w-xs">
+                <div className="relative min-w-[160px] flex-1 max-w-xs">
                   <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-stone-400" />
                   <input
                     type="text"
@@ -762,35 +1103,45 @@ export function FamilyTreePage() {
               </div>
 
               {/* Tree Canvas */}
-              <div className="min-h-[520px] flex-1 overflow-auto bg-[#faf8f5]/70 p-6">
+              <div className="min-h-[520px] flex-1 overflow-auto bg-stone-50/70 p-6">
                 <div
                   style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top center' }}
-                  className="mx-auto flex flex-col items-center gap-7 transition-transform"
+                  className="mx-auto flex flex-col items-center gap-5 transition-transform"
                 >
                   {generationRows.map((row, rIdx) => (
                     <div key={row.label} className="flex w-full flex-col items-center">
-                      {rIdx > 0 && <div className="mb-3 h-5 w-px bg-stone-300" />}
+                      {rIdx > 0 && (
+                        <div className="mb-2 flex flex-col items-center">
+                          <div className="h-4 w-px bg-stone-300" />
+                          <div className="h-px w-24 bg-stone-300/80" />
+                          <div className="h-2.5 w-px bg-stone-300" />
+                        </div>
+                      )}
                       <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
                         {row.label}
                       </div>
-                      <div className="flex flex-wrap items-start justify-center gap-5">
+                      <div className="flex flex-wrap items-start justify-center gap-4">
                         {row.groups.map((grp, gIdx) => (
                           <div
                             key={`${row.label}-${gIdx}`}
-                            className="flex flex-col items-center rounded-2xl border border-stone-200/70 bg-white/60 p-2.5"
+                            className="flex flex-col items-center rounded-2xl border border-stone-200/80 bg-white/75 p-2.5 shadow-2xs"
                           >
                             {grp.title && row.groups.length > 1 && (
                               <div className="mb-1.5 text-[10px] font-medium text-stone-500">{grp.title}</div>
                             )}
-                            <div className="flex flex-wrap items-center justify-center gap-2.5">
-                              {grp.members.map((ind) => (
-                                <PersonCard
-                                  key={ind.id}
-                                  ind={ind}
-                                  selected={selectedInd?.id === ind.id}
-                                  showBadges={showBadges}
-                                  onSelect={handleSelect}
-                                />
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                              {grp.members.map((ind, mIdx) => (
+                                <div key={ind.id} className="flex items-center gap-2">
+                                  {mIdx > 0 && grp.members.length === 2 && (
+                                    <span className="h-px w-3 bg-stone-300" aria-hidden="true" />
+                                  )}
+                                  <PersonCard
+                                    ind={ind}
+                                    selected={selectedInd?.id === ind.id}
+                                    showBadges={showBadges}
+                                    onSelect={handleSelect}
+                                  />
+                                </div>
                               ))}
                             </div>
                           </div>
@@ -801,27 +1152,36 @@ export function FamilyTreePage() {
                 </div>
               </div>
 
-              {/* Subtle footer stats */}
+              {/* Footer stats */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 px-4 py-2 text-[11px] text-stone-500">
                 <span>
                   {tree.individual_count} relatives · {tree.family_count} families · {tree.linked_count} linked to People Directory
                 </span>
-                {activeCenterXref !== tree.root_xref && (
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => setCenterXref(tree.root_xref)}
-                    className="font-medium text-teal-700 hover:underline"
+                    onClick={() => handleTabChange('directory')}
+                    className="font-medium text-stone-600 hover:text-teal-700"
                   >
-                    Re-center on Self
+                    Browse all {tree.individual_count} in Directory →
                   </button>
-                )}
+                  {activeCenterXref !== tree.root_xref && (
+                    <button
+                      type="button"
+                      onClick={() => setCenterXref(tree.root_xref)}
+                      className="font-medium text-teal-700 hover:underline"
+                    >
+                      Re-center on Self
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Right 4 cols: Lightweight 3-Block Side Drawer (Deliberately Uncluttered) */}
+            {/* Right 4 cols: Enriched Person Side Drawer */}
             <div className="lg:col-span-4">
               {selectedInd ? (
-                <div className="sticky top-4 space-y-5 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
+                <div className="sticky top-4 space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
                   {/* Block 1: Identity Header */}
                   <div className="flex items-start gap-3.5 border-b border-stone-100 pb-4">
                     {selectedInd.has_local_photo ? (
@@ -859,16 +1219,119 @@ export function FamilyTreePage() {
                     </div>
                   </div>
 
-                  {/* Block 2: Compact Life Facts */}
+                  {/* Archive Activity Sparkline + Content-Type Pills + Photo Strip */}
+                  {selectedInd.person_id && selectedInd.archive_item_count > 0 && (
+                    <div className="space-y-2.5 border-b border-stone-100 pb-4">
+                      {(selectedHist?.years?.length || 0) > 1 && (
+                        <ReaderTimelineStrip
+                          years={selectedHist!.years}
+                          title="Archive History Over Time"
+                          compact
+                          onSelectYear={(yr) =>
+                            setDrawerReq({
+                              title: `${displayCardName(selectedInd)} (${yr})`,
+                              subtitle: `Linked archive items from ${yr}`,
+                              filters: { person_id: selectedInd.person_id!, year_from: yr, year_to: yr },
+                            })
+                          }
+                        />
+                      )}
+
+                      {(selectedInd.content_types?.length || 0) > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedInd.content_types!.map((ct) => (
+                            <button
+                              key={ct.content_type}
+                              type="button"
+                              onClick={() =>
+                                setDrawerReq({
+                                  title: `${displayCardName(selectedInd)} — ${formatContentType(ct.content_type)}`,
+                                  subtitle: selectedInd.kinship_label,
+                                  filters: { person_id: selectedInd.person_id!, content_type: ct.content_type },
+                                })
+                              }
+                              className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-0.5 text-[10px] font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
+                            >
+                              {formatContentType(ct.content_type)} · <strong>{ct.count.toLocaleString()}</strong>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {(selectedInd.sample_photos?.length || 0) > 0 && (
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {selectedInd.sample_photos!.map((ph) => (
+                            <button
+                              key={ph.id}
+                              type="button"
+                              onClick={() => setInspectItemId(ph.id)}
+                              className="group relative h-14 overflow-hidden rounded-lg border border-stone-200 bg-stone-100"
+                              title={ph.title}
+                            >
+                              <img
+                                src={`/api/items/${encodeURIComponent(ph.id)}/thumbnail`}
+                                alt={ph.title}
+                                loading="lazy"
+                                className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Clickable Immediate Family Chips */}
+                  {(selectedRelations.parents.length > 0 ||
+                    selectedRelations.spouses.length > 0 ||
+                    selectedRelations.siblings.length > 0 ||
+                    selectedRelations.children.length > 0) && (
+                    <div className="space-y-1.5 border-b border-stone-100 pb-4">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                        Immediate Family
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          ...selectedRelations.parents.map((p) => ({ role: 'Parent', ind: p })),
+                          ...selectedRelations.spouses.map((p) => ({ role: 'Spouse', ind: p })),
+                          ...selectedRelations.siblings.map((p) => ({ role: 'Sibling', ind: p })),
+                          ...selectedRelations.children.map((p) => ({ role: 'Child', ind: p })),
+                        ].map(({ role, ind }) => (
+                          <button
+                            key={`${role}-${ind.id}`}
+                            type="button"
+                            onClick={() => handleSelect(ind)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
+                          >
+                            <span className="text-[10px] text-stone-400">{role}:</span>
+                            <span className="font-medium">{displayCardName(ind)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Block 2: Life Facts + GEDCOM Notes */}
                   <div>
-                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      Life Facts
-                    </h3>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                        Life Facts
+                      </h3>
+                      {selectedFacts.length > 6 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllFacts((v) => !v)}
+                          className="text-[11px] font-medium text-teal-700 hover:underline"
+                        >
+                          {showAllFacts ? 'Show fewer' : `Show all (${selectedFacts.length})`}
+                        </button>
+                      )}
+                    </div>
                     {selectedFacts.length === 0 ? (
                       <p className="mt-2 text-xs text-stone-400">No dated life facts recorded in GEDCOM.</p>
                     ) : (
                       <div className="mt-2.5 space-y-2.5">
-                        {selectedFacts.map((f, idx) => (
+                        {(showAllFacts ? selectedFacts : selectedFacts.slice(0, 6)).map((f, idx) => (
                           <div key={idx} className="flex items-start gap-3">
                             <div className="w-12 shrink-0 text-right">
                               <div className="text-xs font-semibold text-stone-800">{f.year}</div>
@@ -882,24 +1345,40 @@ export function FamilyTreePage() {
                         ))}
                       </div>
                     )}
+                    {selectedInd.notes && (
+                      <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 text-[11px] leading-relaxed text-stone-600">
+                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                          GEDCOM Notes
+                        </div>
+                        {selectedInd.notes}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Block 3: Fluid "Explore Elsewhere" Action Bar */}
+                  {/* Block 3: Complete Explore Elsewhere Action Bar */}
                   <div className="space-y-2 border-t border-stone-100 pt-4">
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                       Explore Elsewhere
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {selectedInd.person_id ? (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/people?person=${encodeURIComponent(selectedInd.person_id!)}`)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
-                          >
-                            <Users className="h-3.5 w-3.5 text-teal-700" />
-                            Open in People
-                          </button>
+                          {selectedInd.archive_item_count > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDrawerReq({
+                                  title: displayCardName(selectedInd),
+                                  subtitle: `${selectedInd.kinship_label} · All linked archive items`,
+                                  filters: { person_id: selectedInd.person_id! },
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              Browse {selectedInd.archive_item_count.toLocaleString()} Items
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -910,11 +1389,33 @@ export function FamilyTreePage() {
                                 }),
                               )
                             }
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800"
+                            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
                           >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            View {selectedInd.archive_item_count.toLocaleString()} Items
+                            <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
+                            Reader
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/people?person=${encodeURIComponent(selectedInd.person_id!)}`)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                          >
+                            <Users className="h-3.5 w-3.5 text-amber-600" />
+                            People
+                          </button>
+                          <Link
+                            to={`/timeline?person_id=${encodeURIComponent(selectedInd.person_id)}`}
+                            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                          >
+                            <BarChart3 className="h-3.5 w-3.5 text-teal-700" />
+                            Timeline
+                          </Link>
+                          <Link
+                            to={`/map?person_id=${encodeURIComponent(selectedInd.person_id)}`}
+                            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                          >
+                            <Globe2 className="h-3.5 w-3.5 text-sky-600" />
+                            Map
+                          </Link>
                         </>
                       ) : (
                         <button
@@ -926,14 +1427,37 @@ export function FamilyTreePage() {
                           Link to Existing Person
                         </button>
                       )}
+                      <Link
+                        to={`/chat?q=${encodeURIComponent(`Tell me what my archive has about ${displayCardName(selectedInd)} (${selectedInd.kinship_label || 'family member'}).`)}&from=family${selectedInd.person_id ? `&person_id=${encodeURIComponent(selectedInd.person_id)}` : ''}`}
+                        className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                      >
+                        <Bot className="h-3.5 w-3.5 text-teal-700" />
+                        Ask AI
+                      </Link>
                       <button
                         type="button"
                         onClick={() => setCenterXref(selectedInd.xref)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                        className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
                       >
                         <Compass className="h-3.5 w-3.5 text-stone-500" />
-                        Center Tree Here
+                        Center Tree
                       </button>
+                      {selectedInd.person_id && selectedInd.kinship_category !== 'self' && (
+                        <button
+                          type="button"
+                          disabled={linkMutation.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Unlink ${displayCardName(selectedInd)} from People Directory?`)) {
+                              linkMutation.mutate({ individualId: selectedInd.id, personId: null });
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-500 hover:border-rose-300 hover:text-rose-700"
+                          title="Unlink from People Directory"
+                        >
+                          <Unlink className="h-3.5 w-3.5" />
+                          Unlink
+                        </button>
+                      )}
                     </div>
 
                     {linkOpen && (
@@ -968,7 +1492,7 @@ export function FamilyTreePage() {
           </div>
         )
       ) : tab === 'milestones' ? (
-        /* TAB 2: FAMILY MILESTONES */
+        /* TAB 4: FAMILY MILESTONES */
         isMilestonesLoading ? (
           <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center text-sm text-stone-500">
             Loading family milestones…
@@ -983,10 +1507,56 @@ export function FamilyTreePage() {
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Decade Distribution Histogram (click a decade to filter) */}
+            {milestoneDecadeChart.length > 1 && (
+              <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-xs">
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-stone-800">Milestones by Decade</span>
+                  {milestoneDecadeFilter ? (
+                    <button
+                      type="button"
+                      onClick={() => setMilestoneDecadeFilter(null)}
+                      className="text-[11px] font-medium text-teal-700 hover:underline"
+                    >
+                      Clear decade filter ({milestoneDecadeFilter})
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-stone-400">Click a decade to filter</span>
+                  )}
+                </div>
+                <div className="h-20 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={milestoneDecadeChart}
+                      onClick={(e) => {
+                        const dec = String(e?.activeLabel || '');
+                        if (dec) {
+                          setMilestoneDecadeFilter((cur) => (cur === dec ? null : dec));
+                        }
+                      }}
+                    >
+                      <XAxis dataKey="decade" tick={{ fontSize: 10, fill: '#626f91' }} axisLine={false} tickLine={false} />
+                      <Tooltip
+                        contentStyle={{ borderRadius: '10px', borderColor: '#dce2f3', fontSize: '11px' }}
+                        formatter={(val) => [`${val} milestones`, 'Count']}
+                      />
+                      <Bar dataKey="count" radius={[4, 4, 0, 0]} className="cursor-pointer">
+                        {milestoneDecadeChart.map((entry) => (
+                          <Cell
+                            key={entry.decade}
+                            fill={milestoneDecadeFilter === entry.decade ? '#4054b2' : '#afc0ff'}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
             {/* Milestones Filter & Search Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-xs">
               <div className="flex flex-wrap items-center gap-2">
-                {/* Scope toggle */}
                 <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-xs">
                   <button
                     type="button"
@@ -1012,7 +1582,6 @@ export function FamilyTreePage() {
                   </button>
                 </div>
 
-                {/* Event type pills */}
                 <div className="flex flex-wrap items-center gap-1 text-[11px]">
                   {(
                     [
@@ -1092,6 +1661,10 @@ export function FamilyTreePage() {
                             : m.event_type === 'death'
                               ? 'Passing'
                               : 'Birth';
+                        const hasFullDay = /^\d{4}-\d{2}-\d{2}$/.test(m.date);
+                        const inArchiveSpan = m.year >= archiveMinYr;
+                        const userAge = computeAgeAtDate(m.date, profile?.birth_date);
+
                         return (
                           <div
                             key={m.id}
@@ -1112,13 +1685,47 @@ export function FamilyTreePage() {
                                   {m.date && m.date.length > 4 && (
                                     <span className="font-mono text-[11px] text-stone-400">{m.date}</span>
                                   )}
+                                  {userAge !== null && userAge > 0 && (
+                                    <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-medium text-teal-800">
+                                      Age {userAge}
+                                    </span>
+                                  )}
                                 </div>
                                 {m.subtitle && (
                                   <div className="mt-0.5 text-xs text-stone-500">{m.subtitle}</div>
                                 )}
                               </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-2">
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                              {hasFullDay && inArchiveSpan && (
+                                <Link
+                                  to={`/timeline?date=${encodeURIComponent(m.date)}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50"
+                                >
+                                  <BarChart3 className="h-3 w-3 text-teal-700" />
+                                  Day on Timeline
+                                </Link>
+                              )}
+                              {inArchiveSpan && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDrawerReq({
+                                      title: `Archive Items from ${m.year}`,
+                                      subtitle: m.title,
+                                      filters: {
+                                        year_from: m.year,
+                                        year_to: m.year,
+                                        ...(m.person_id ? { person_id: m.person_id } : {}),
+                                      },
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-50"
+                                >
+                                  <FileText className="h-3 w-3 text-stone-500" />
+                                  {m.year} Items
+                                </button>
+                              )}
                               {m.person_id && (
                                 <button
                                   type="button"
@@ -1136,7 +1743,7 @@ export function FamilyTreePage() {
                                   className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/60 px-2.5 py-1 text-[11px] font-medium text-teal-800 hover:bg-teal-100"
                                 >
                                   <GitFork className="h-3 w-3" />
-                                  View on Tree
+                                  Tree
                                 </button>
                               )}
                             </div>
@@ -1151,173 +1758,34 @@ export function FamilyTreePage() {
           </div>
         )
       ) : tab === 'roots' ? (
-        /* TAB 3: FAMILY ROOTS MAP */
+        /* TAB 5: FAMILY ROOTS MAP */
         <FamilyRootsMap
           data={familyPlacesData}
           isLoading={isPlacesLoading}
           onSelectIndividual={handleJumpToTree}
+          onOpenDrawer={setDrawerReq}
         />
       ) : (
-        /* TAB 4: DNA & HERITAGE */
-        !heritage || !heritage.available ? (
-          <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-12 text-center">
-            <Dna className="mx-auto h-8 w-8 text-stone-400" />
-            <p className="mt-2 text-sm font-semibold text-stone-800">No DNA Ancestry reports imported yet</p>
-            <p className="mt-1 text-xs text-stone-500">
-              Import your 23andMe Ancestry Composition CSV and PDFs to view your heritage breakdown here.
-            </p>
-          </div>
-        ) : (
-          <div className="grid gap-5 lg:grid-cols-12">
-            {/* Ancestry Composition */}
-            <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs lg:col-span-7">
-              <div>
-                <h2 className="text-sm font-bold text-stone-900">Ancestry Composition (23andMe)</h2>
-                <p className="text-xs text-stone-500">Regional breakdown from your imported 23andMe ancestry reports.</p>
-              </div>
-
-              {/* Stacked bar of top-level populations */}
-              <div className="flex h-4 w-full overflow-hidden rounded-full bg-stone-100">
-                {heritage.percentages
-                  .filter((p) =>
-                    ['Southern European', 'Ashkenazi Jewish', 'Northwestern European', 'Indigenous American', 'Trace Ancestry'].includes(
-                      p.label,
-                    ),
-                  )
-                  .map((p) => (
-                    <div
-                      key={p.label}
-                      style={{ width: `${p.percent}%`, backgroundColor: p.color }}
-                      title={`${p.label}: ${p.percent}%`}
-                    />
-                  ))}
-              </div>
-
-              <div className="space-y-2">
-                {heritage.percentages.map((p) => {
-                  const isSub = ['Italian', 'Spanish & Portuguese', 'Greek & Balkan', 'Broadly Southern European', 'French & German'].includes(
-                    p.label,
-                  );
-                  return (
-                    <div
-                      key={p.label}
-                      className={`flex items-center justify-between text-xs ${isSub ? 'pl-5 text-stone-600' : 'font-semibold text-stone-900'}`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: p.color }} />
-                        <span>{p.label}</span>
-                        {p.region_note && (
-                          <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-normal text-stone-600">
-                            {p.region_note}
-                          </span>
-                        )}
-                      </div>
-                      <span>{p.percent.toFixed(1)}%</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Original Reports */}
-              {heritage.source_items.length > 0 && (
-                <div className="border-t border-stone-100 pt-3">
-                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                    Original Imported Reports
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {heritage.source_items.map((it) => (
-                      <button
-                        key={it.id}
-                        type="button"
-                        onClick={() => navigate(`/reader?item=${encodeURIComponent(it.id)}`)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-teal-50 hover:text-teal-900"
-                      >
-                        <BookOpen className="h-3.5 w-3.5 text-teal-700" />
-                        {it.title}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Ancestry Timeline */}
-            <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs lg:col-span-5">
-              <div>
-                <h2 className="text-sm font-bold text-stone-900">Ancestry Timeline</h2>
-                <p className="text-xs text-stone-500">
-                  Estimated generations since your most recent ancestor in each population.
-                </p>
-              </div>
-              <div className="space-y-3">
-                {heritage.timeline.map((t) => {
-                  const leftPct = Math.max(0, ((t.gen_min - 1) / 8) * 100);
-                  const widthPct = Math.max(12, ((t.gen_max - t.gen_min + 1) / 8) * 100);
-                  return (
-                    <div key={t.population} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-stone-800">{t.population}</span>
-                        <span className="text-[11px] text-stone-500">
-                          Gen {t.generations} · ~{t.approx_years}
-                        </span>
-                      </div>
-                      <div className="relative h-2.5 w-full rounded-full bg-stone-100">
-                        <div
-                          className="absolute top-0 h-2.5 rounded-full bg-teal-600/80"
-                          style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Compact Chromosome Painting */}
-            {heritage.chromosomes.length > 0 && (
-              <div className="space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs lg:col-span-12">
-                <div>
-                  <h2 className="text-sm font-bold text-stone-900">Chromosome Painting</h2>
-                  <p className="text-xs text-stone-500">
-                    Rendered directly from your 23andMe Ancestry Composition CSV (hover any segment for population details).
-                  </p>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                  {heritage.chromosomes.map((chr) => (
-                    <div key={chr.chromosome} className="flex items-center gap-2 rounded-lg border border-stone-100 bg-stone-50/70 px-2.5 py-1.5">
-                      <span className="w-6 shrink-0 text-[11px] font-semibold text-stone-600">
-                        {chr.chromosome}
-                      </span>
-                      <div className="flex-1 space-y-1">
-                        {(['1', '2'] as const).map((cp) => {
-                          const segs = chr.copies[cp] || [];
-                          if (segs.length === 0) return null;
-                          return (
-                            <div key={cp} className="relative h-2 w-full overflow-hidden rounded-full bg-stone-200">
-                              {segs.map((s, idx) => {
-                                const left = (s.start / Math.max(1, chr.max_bp)) * 100;
-                                const width = Math.max(1.5, ((s.end - s.start) / Math.max(1, chr.max_bp)) * 100);
-                                return (
-                                  <div
-                                    key={idx}
-                                    title={`Chr ${chr.chromosome} (Copy ${cp}): ${s.ancestry}`}
-                                    style={{ left: `${left}%`, width: `${width}%`, backgroundColor: s.color }}
-                                    className="absolute top-0 h-2"
-                                  />
-                                );
-                              })}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )
+        /* TAB 6: DNA & HERITAGE */
+        <FamilyHeritageTab
+          heritage={heritage}
+          onInspectItem={setInspectItemId}
+          onSwitchToTree={() => handleTabChange('tree')}
+        />
       )}
+
+      {/* Standard On-Page Drawers */}
+      <FilteredItemsDrawer
+        request={drawerReq}
+        canonicalDomains={facets?.canonical_domains}
+        onClose={() => setDrawerReq(null)}
+      />
+      <ItemInspectorDrawer
+        itemId={inspectItemId}
+        canonicalDomains={facets?.canonical_domains || []}
+        onClose={() => setInspectItemId(null)}
+        onSelectItem={(id) => setInspectItemId(id)}
+      />
     </div>
   );
 }

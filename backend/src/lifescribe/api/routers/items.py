@@ -73,6 +73,7 @@ def search_items(
     content_type: str | None = None,
     content_types: str | None = None,
     source_platform: str | None = None,
+    extension: str | None = None,
     extraction_status: str | None = None,
     availability: str | None = None,
     source_id: str | None = None,
@@ -81,6 +82,7 @@ def search_items(
     year_to: int | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    month_day: str | None = Query(default=None, pattern=r"^\d{2}-\d{2}$"),
     country: str | None = None,
     city: str | None = None,
     tag: str | None = None,
@@ -91,18 +93,84 @@ def search_items(
     include_children: bool = True,
     exclude_containers: bool = False,
     has_text: bool = False,
+    has_notes: bool = False,
+    has_location: bool = False,
     include_preview: bool = False,
+    search_mode: str = Query("lexical", pattern="^(lexical|hybrid)$"),
     sort: str = Query("relevance", pattern="^(relevance|date_desc|date_asc|updated_desc|title_asc|size_desc)$"),
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ) -> dict[str, Any]:
+    rt = request.app.state.runtime
     parsed_types = [t.strip() for t in content_types.split(",") if t.strip()] if content_types else None
-    return request.app.state.runtime.items.search_items(
+
+    if search_mode == "hybrid" and q.strip():
+        hybrid_res = rt.hybrid.search(
+            q.strip(),
+            domain=domain,
+            content_type=content_type,
+            date_from=date_from or (f"{year_from}-01-01" if year_from else None),
+            date_to=date_to or (f"{year_to}-12-31" if year_to else None),
+            country=country,
+            city=city,
+            tag=tag,
+            privacy_label=privacy_label,
+            limit=min(max((offset + limit) * 2, 60), 200),
+            max_per_item=1,
+            use_semantic=True,
+        )
+        hits = hybrid_res.get("hits", [])
+        snippets: dict[str, str] = {}
+        match_sources: dict[str, list[str]] = {}
+        ordered_ids: list[str] = []
+        for h in hits:
+            iid = str(h.get("item_id") or "")
+            if not iid or iid in snippets:
+                continue
+            ordered_ids.append(iid)
+            snippets[iid] = str(h.get("snippet") or h.get("text") or "")[:300]
+            match_sources[iid] = list(h.get("match_sources") or ["lexical"])
+
+        hydrated = rt.items.hydrate_items_by_ids(
+            ordered_ids,
+            include_preview=include_preview,
+            snippets=snippets,
+            match_sources=match_sources,
+        )
+        if parsed_types:
+            ct_set = set(parsed_types)
+            hydrated = [it for it in hydrated if it["content_type"] in ct_set]
+        if source_platform:
+            hydrated = [it for it in hydrated if it["source_platform"] == source_platform]
+        if source_id:
+            hydrated = [it for it in hydrated if it["source_id"] == source_id]
+        if availability:
+            hydrated = [it for it in hydrated if it["availability"] == availability]
+        if extraction_status:
+            hydrated = [it for it in hydrated if it["extraction_status"] == extraction_status]
+        if unclassified_only:
+            hydrated = [it for it in hydrated if it["domain"] in ("Unclassified", "Misc")]
+        if has_notes:
+            hydrated = [it for it in hydrated if str(it.get("user_notes") or "").strip()]
+        if has_location:
+            hydrated = [it for it in hydrated if it.get("places")]
+
+        total = len(hydrated)
+        return {
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "semantic_used": bool(hybrid_res.get("semantic_used")),
+            "items": hydrated[offset : offset + limit],
+        }
+
+    return rt.items.search_items(
         q=q,
         domain=domain,
         content_type=content_type,
         content_types=parsed_types,
         source_platform=source_platform,
+        extension=extension,
         extraction_status=extraction_status,
         availability=availability,
         source_id=source_id,
@@ -111,6 +179,7 @@ def search_items(
         year_to=year_to,
         date_from=date_from,
         date_to=date_to,
+        month_day=month_day,
         country=country,
         city=city,
         tag=tag,
@@ -121,6 +190,8 @@ def search_items(
         include_children=include_children,
         exclude_containers=exclude_containers,
         has_text=has_text,
+        has_notes=has_notes,
+        has_location=has_location,
         include_preview=include_preview,
         sort=sort,
         offset=offset,
@@ -129,13 +200,134 @@ def search_items(
 
 
 @router.get("/facets")
-def get_facets(request: Request) -> dict[str, Any]:
+def get_facets(
+    request: Request,
+    q: str = Query("", max_length=2000),
+    domain: str | None = None,
+    content_type: str | None = None,
+    content_types: str | None = None,
+    source_platform: str | None = None,
+    extension: str | None = None,
+    extraction_status: str | None = None,
+    availability: str | None = None,
+    source_id: str | None = None,
+    privacy_label: str | None = None,
+    year_from: int | None = None,
+    year_to: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    month_day: str | None = Query(default=None, pattern=r"^\d{2}-\d{2}$"),
+    country: str | None = None,
+    city: str | None = None,
+    tag: str | None = None,
+    tag_type: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
+    unclassified_only: bool = False,
+    include_children: bool = True,
+    exclude_containers: bool = False,
+    has_text: bool = False,
+    has_notes: bool = False,
+    has_location: bool = False,
+) -> dict[str, Any]:
     rt = request.app.state.runtime
-    facets = rt.items.get_facets()
+    parsed_types = [t.strip() for t in content_types.split(",") if t.strip()] if content_types else None
+    facets = rt.items.get_facets(
+        q=q,
+        domain=domain,
+        content_type=content_type,
+        content_types=parsed_types,
+        source_platform=source_platform,
+        extension=extension,
+        extraction_status=extraction_status,
+        availability=availability,
+        source_id=source_id,
+        privacy_label=privacy_label,
+        year_from=year_from,
+        year_to=year_to,
+        date_from=date_from,
+        date_to=date_to,
+        month_day=month_day,
+        country=country,
+        city=city,
+        tag=tag,
+        tag_type=tag_type,
+        person_id=person_id,
+        concept_id=concept_id,
+        unclassified_only=unclassified_only,
+        include_children=include_children,
+        exclude_containers=exclude_containers,
+        has_text=has_text,
+        has_notes=has_notes,
+        has_location=has_location,
+    )
     facets["canonical_domains"] = rt.settings.get_domains()
     facets["canonical_content_types"] = list(CONTENT_TYPES)
     facets["canonical_platforms"] = list(SOURCE_PLATFORMS)
     return facets
+
+
+@router.get("/histogram")
+def get_histogram(
+    request: Request,
+    q: str = Query("", max_length=2000),
+    domain: str | None = None,
+    content_type: str | None = None,
+    content_types: str | None = None,
+    source_platform: str | None = None,
+    extension: str | None = None,
+    extraction_status: str | None = None,
+    availability: str | None = None,
+    source_id: str | None = None,
+    privacy_label: str | None = None,
+    year_from: int | None = None,
+    year_to: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    month_day: str | None = Query(default=None, pattern=r"^\d{2}-\d{2}$"),
+    country: str | None = None,
+    city: str | None = None,
+    tag: str | None = None,
+    tag_type: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
+    unclassified_only: bool = False,
+    include_children: bool = True,
+    exclude_containers: bool = False,
+    has_text: bool = False,
+    has_notes: bool = False,
+    has_location: bool = False,
+) -> dict[str, Any]:
+    parsed_types = [t.strip() for t in content_types.split(",") if t.strip()] if content_types else None
+    return request.app.state.runtime.items.get_histogram(
+        q=q,
+        domain=domain,
+        content_type=content_type,
+        content_types=parsed_types,
+        source_platform=source_platform,
+        extension=extension,
+        extraction_status=extraction_status,
+        availability=availability,
+        source_id=source_id,
+        privacy_label=privacy_label,
+        year_from=year_from,
+        year_to=year_to,
+        date_from=date_from,
+        date_to=date_to,
+        month_day=month_day,
+        country=country,
+        city=city,
+        tag=tag,
+        tag_type=tag_type,
+        person_id=person_id,
+        concept_id=concept_id,
+        unclassified_only=unclassified_only,
+        include_children=include_children,
+        exclude_containers=exclude_containers,
+        has_text=has_text,
+        has_notes=has_notes,
+        has_location=has_location,
+    )
 
 
 @router.get("/people")
@@ -145,6 +337,8 @@ def list_people(
     content_types: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    relationship: str | None = None,
+    sort: str = Query("count_desc", pattern="^(count_desc|recent_desc|alpha_asc)$"),
     exclude_containers: bool = True,
     has_text: bool = True,
     offset: int = Query(0, ge=0),
@@ -156,6 +350,8 @@ def list_people(
         content_types=parsed_types,
         date_from=date_from,
         date_to=date_to,
+        relationship=relationship,
+        sort=sort,
         exclude_containers=exclude_containers,
         has_text=has_text,
         offset=offset,

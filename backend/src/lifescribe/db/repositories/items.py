@@ -1377,14 +1377,14 @@ class ItemsRepository:
                 updated += 1
         return updated
 
-    def search_items(
+    def _build_search_where(
         self,
         *,
-        q: str = "",
         domain: str | None = None,
         content_type: str | None = None,
         content_types: list[str] | None = None,
         source_platform: str | None = None,
+        extension: str | None = None,
         extraction_status: str | None = None,
         availability: str | None = None,
         source_id: str | None = None,
@@ -1393,6 +1393,7 @@ class ItemsRepository:
         year_to: int | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
+        month_day: str | None = None,
         country: str | None = None,
         city: str | None = None,
         tag: str | None = None,
@@ -1403,11 +1404,9 @@ class ItemsRepository:
         include_children: bool = True,
         exclude_containers: bool = False,
         has_text: bool = False,
-        include_preview: bool = False,
-        sort: str = "relevance",
-        offset: int = 0,
-        limit: int = 50,
-    ) -> dict[str, Any]:
+        has_notes: bool = False,
+        has_location: bool = False,
+    ) -> tuple[list[str], list[Any]]:
         where_clauses: list[str] = []
         params: list[Any] = []
 
@@ -1417,6 +1416,10 @@ class ItemsRepository:
             where_clauses.append("NOT EXISTS (SELECT 1 FROM items child WHERE child.parent_item_id = i.id)")
         if has_text:
             where_clauses.append("(i.word_count > 0 OR EXISTS (SELECT 1 FROM chunks ch WHERE ch.item_id = i.id))")
+        if has_notes:
+            where_clauses.append("trim(COALESCE(i.user_notes, '')) != ''")
+        if has_location:
+            where_clauses.append("i.id IN (SELECT DISTINCT l_hl.item_id FROM item_locations l_hl)")
         if domain:
             where_clauses.append("i.domain = ?")
             params.append(domain)
@@ -1434,6 +1437,12 @@ class ItemsRepository:
         if source_platform:
             where_clauses.append("i.source_platform = ?")
             params.append(source_platform)
+        if extension is not None and extension != "":
+            if extension == "(none)":
+                where_clauses.append("(i.extension IS NULL OR i.extension = '')")
+            else:
+                where_clauses.append("lower(i.extension) = lower(?)")
+                params.append(extension)
         if extraction_status:
             where_clauses.append("i.extraction_status = ?")
             params.append(extraction_status)
@@ -1451,7 +1460,7 @@ class ItemsRepository:
                 """
                 (
                     (i.primary_date IS NOT NULL AND CAST(substr(i.primary_date, 1, 4) AS INTEGER) >= ?)
-                    OR EXISTS (SELECT 1 FROM item_dates d WHERE d.item_id = i.id AND d.date_year >= ?)
+                    OR i.id IN (SELECT DISTINCT d.item_id FROM item_dates d WHERE d.date_year >= ?)
                 )
                 """
             )
@@ -1461,12 +1470,18 @@ class ItemsRepository:
                 """
                 (
                     (i.primary_date IS NOT NULL AND CAST(substr(i.primary_date, 1, 4) AS INTEGER) <= ?)
-                    OR EXISTS (SELECT 1 FROM item_dates d WHERE d.item_id = i.id AND d.date_year <= ?)
+                    OR i.id IN (SELECT DISTINCT d.item_id FROM item_dates d WHERE d.date_year <= ?)
                 )
                 """
             )
             params.extend([year_to, year_to])
         _append_date_range_clauses(where_clauses, params, date_from, date_to)
+        if month_day and len(month_day.strip()) == 5:
+            md = month_day.strip()
+            where_clauses.append(
+                "(i.primary_date IS NOT NULL AND length(i.primary_date) >= 10 AND substr(i.primary_date, 6, 5) = ?)"
+            )
+            params.append(md)
         if country:
             where_clauses.append(
                 "i.id IN (SELECT DISTINCT l_c.item_id FROM item_locations l_c WHERE lower(l_c.country) = lower(?))"
@@ -1508,6 +1523,161 @@ class ItemsRepository:
                     "i.id IN (SELECT DISTINCT t.item_id FROM item_tags t WHERE t.normalized_value = ?)"
                 )
                 params.append(normalize_tag(tag))
+
+        return where_clauses, params
+
+    def _hydrate_summaries(
+        self,
+        conn: Any,
+        items: list[dict[str, Any]],
+        *,
+        include_preview: bool = False,
+    ) -> list[dict[str, Any]]:
+        if not items:
+            return items
+        ids = [it["id"] for it in items]
+        placeholders = ",".join("?" for _ in ids)
+        tag_rows = conn.execute(
+            f"SELECT item_id, tag_type, value, source, verified FROM item_tags WHERE item_id IN ({placeholders}) ORDER BY source = 'manual' DESC, value ASC",
+            ids,
+        ).fetchall()
+        loc_rows = conn.execute(
+            f"SELECT item_id, country, city, place_label FROM item_locations WHERE item_id IN ({placeholders})",
+            ids,
+        ).fetchall()
+        tags_by_item: dict[str, list[dict[str, Any]]] = {iid: [] for iid in ids}
+        for tr in tag_rows:
+            tags_by_item[tr["item_id"]].append(dict(tr))
+        locs_by_item: dict[str, list[dict[str, Any]]] = {iid: [] for iid in ids}
+        for lr in loc_rows:
+            locs_by_item[lr["item_id"]].append(dict(lr))
+        for it in items:
+            it["tags"] = tags_by_item[it["id"]][:12]
+            seen_places: list[str] = []
+            for loc in locs_by_item[it["id"]]:
+                label = ", ".join(filter(None, [loc["city"], loc["country"]])) or loc["place_label"]
+                if label and label not in seen_places:
+                    seen_places.append(label)
+            it["places"] = seen_places[:4]
+
+        if include_preview:
+            preview_rows = conn.execute(
+                f"""
+                SELECT c.item_id, substr(c.text, 1, 320) AS preview_text
+                FROM chunks c
+                WHERE c.item_id IN ({placeholders})
+                  AND c.chunk_index = (
+                      SELECT MIN(c2.chunk_index) FROM chunks c2 WHERE c2.item_id = c.item_id
+                  )
+                """,
+                ids,
+            ).fetchall()
+            previews_by_item = {r["item_id"]: str(r["preview_text"] or "") for r in preview_rows}
+            for it in items:
+                it["preview_text"] = previews_by_item.get(it["id"], "")
+        return items
+
+    def hydrate_items_by_ids(
+        self,
+        item_ids: list[str],
+        *,
+        include_preview: bool = False,
+        snippets: dict[str, str] | None = None,
+        match_sources: dict[str, list[str]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Hydrate an ordered list of item IDs into full ItemSummary dictionaries."""
+        if not item_ids:
+            return []
+        unique_ids = list(dict.fromkeys(item_ids))
+        placeholders = ",".join("?" for _ in unique_ids)
+        with self.db.read() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT i.id, i.source_id, i.parent_item_id, i.content_hash, i.canonical_path,
+                       i.title, i.extension, i.mime_type, i.file_size, i.availability,
+                       i.extraction_status, i.extractor_name, i.warning, i.domain, i.domain_source,
+                       i.content_type, i.source_platform, i.privacy_label, i.primary_date,
+                       i.primary_date_type, i.word_count, i.duration_seconds, i.user_notes,
+                       i.imported_at, i.updated_at
+                FROM items i
+                WHERE i.id IN ({placeholders})
+                """,
+                unique_ids,
+            ).fetchall()
+            by_id = {r["id"]: dict(r) for r in rows}
+            ordered = [by_id[iid] for iid in unique_ids if iid in by_id]
+            self._hydrate_summaries(conn, ordered, include_preview=include_preview)
+            for it in ordered:
+                iid = it["id"]
+                if snippets and iid in snippets:
+                    it["match_snippet"] = snippets[iid]
+                if match_sources and iid in match_sources:
+                    it["match_sources"] = match_sources[iid]
+            return ordered
+
+    def search_items(
+        self,
+        *,
+        q: str = "",
+        domain: str | None = None,
+        content_type: str | None = None,
+        content_types: list[str] | None = None,
+        source_platform: str | None = None,
+        extension: str | None = None,
+        extraction_status: str | None = None,
+        availability: str | None = None,
+        source_id: str | None = None,
+        privacy_label: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        month_day: str | None = None,
+        country: str | None = None,
+        city: str | None = None,
+        tag: str | None = None,
+        tag_type: str | None = None,
+        person_id: str | None = None,
+        concept_id: str | None = None,
+        unclassified_only: bool = False,
+        include_children: bool = True,
+        exclude_containers: bool = False,
+        has_text: bool = False,
+        has_notes: bool = False,
+        has_location: bool = False,
+        include_preview: bool = False,
+        sort: str = "relevance",
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        where_clauses, params = self._build_search_where(
+            domain=domain,
+            content_type=content_type,
+            content_types=content_types,
+            source_platform=source_platform,
+            extension=extension,
+            extraction_status=extraction_status,
+            availability=availability,
+            source_id=source_id,
+            privacy_label=privacy_label,
+            year_from=year_from,
+            year_to=year_to,
+            date_from=date_from,
+            date_to=date_to,
+            month_day=month_day,
+            country=country,
+            city=city,
+            tag=tag,
+            tag_type=tag_type,
+            person_id=person_id,
+            concept_id=concept_id,
+            unclassified_only=unclassified_only,
+            include_children=include_children,
+            exclude_containers=exclude_containers,
+            has_text=has_text,
+            has_notes=has_notes,
+            has_location=has_location,
+        )
 
         fts_query = build_fts_query(q)
         with self.db.read() as conn:
@@ -1634,6 +1804,8 @@ class ItemsRepository:
         content_types: list[str] | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
+        relationship: str | None = None,
+        sort: str = "count_desc",
         exclude_containers: bool = True,
         has_text: bool = True,
         offset: int = 0,
@@ -1647,6 +1819,9 @@ class ItemsRepository:
             where_clauses.append("NOT EXISTS (SELECT 1 FROM items child WHERE child.parent_item_id = i.id)")
         if has_text:
             where_clauses.append("(i.word_count > 0 OR EXISTS (SELECT 1 FROM chunks ch WHERE ch.item_id = i.id))")
+        if relationship:
+            where_clauses.append("lower(COALESCE(p.relationship, '')) = lower(?)")
+            params.append(relationship.strip())
         if content_types:
             cleaned = [ct.strip() for ct in content_types if ct and ct.strip()]
             if cleaned:
@@ -1668,6 +1843,13 @@ class ItemsRepository:
                 )"""
             )
             params.extend([like_val, like_val, like_val, like_val])
+
+        if sort == "recent_desc":
+            order_sql = "CASE WHEN date_max IS NULL THEN 1 ELSE 0 END ASC, date_max DESC, item_count DESC, lower(p.display_name) ASC"
+        elif sort == "alpha_asc":
+            order_sql = "lower(p.display_name) ASC"
+        else:
+            order_sql = "item_count DESC, lower(p.display_name) ASC"
 
         where_sql = " AND ".join(where_clauses)
         with self.db.read() as conn:
@@ -1694,6 +1876,7 @@ class ItemsRepository:
                     p.display_name AS name,
                     lower(p.display_name) AS normalized_value,
                     p.is_primary_user AS is_primary_user,
+                    COALESCE(p.relationship, '') AS relationship,
                     COUNT(DISTINCT i.id) AS item_count,
                     MIN(CASE WHEN i.primary_date IS NOT NULL AND i.primary_date != '' THEN i.primary_date END) AS date_min,
                     MAX(CASE WHEN i.primary_date IS NOT NULL AND i.primary_date != '' THEN i.primary_date END) AS date_max
@@ -1702,7 +1885,7 @@ class ItemsRepository:
                 JOIN items i ON i.id = ip.item_id
                 WHERE {where_sql}
                 GROUP BY p.id
-                ORDER BY item_count DESC, lower(p.display_name) ASC
+                ORDER BY {order_sql}
                 LIMIT ? OFFSET ?
                 """,
                 [*params, limit, offset],
@@ -1781,51 +1964,379 @@ class ItemsRepository:
                 "sources": int(conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0]),
             }
 
-    def get_facets(self) -> dict[str, Any]:
+    def get_histogram(
+        self,
+        *,
+        q: str = "",
+        domain: str | None = None,
+        content_type: str | None = None,
+        content_types: list[str] | None = None,
+        source_platform: str | None = None,
+        extension: str | None = None,
+        extraction_status: str | None = None,
+        availability: str | None = None,
+        source_id: str | None = None,
+        privacy_label: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        month_day: str | None = None,
+        country: str | None = None,
+        city: str | None = None,
+        tag: str | None = None,
+        tag_type: str | None = None,
+        person_id: str | None = None,
+        concept_id: str | None = None,
+        unclassified_only: bool = False,
+        include_children: bool = True,
+        exclude_containers: bool = False,
+        has_text: bool = False,
+        has_notes: bool = False,
+        has_location: bool = False,
+    ) -> dict[str, Any]:
+        """Return yearly item counts for the active search/filter combination."""
+        where_clauses, params = self._build_search_where(
+            domain=domain,
+            content_type=content_type,
+            content_types=content_types,
+            source_platform=source_platform,
+            extension=extension,
+            extraction_status=extraction_status,
+            availability=availability,
+            source_id=source_id,
+            privacy_label=privacy_label,
+            year_from=year_from,
+            year_to=year_to,
+            date_from=date_from,
+            date_to=date_to,
+            month_day=month_day,
+            country=country,
+            city=city,
+            tag=tag,
+            tag_type=tag_type,
+            person_id=person_id,
+            concept_id=concept_id,
+            unclassified_only=unclassified_only,
+            include_children=include_children,
+            exclude_containers=exclude_containers,
+            has_text=has_text,
+            has_notes=has_notes,
+            has_location=has_location,
+        )
+        fts_query = build_fts_query(q)
         with self.db.read() as conn:
-            def counts(sql: str) -> list[dict[str, Any]]:
-                return [{"value": r[0], "count": int(r[1])} for r in conn.execute(sql).fetchall() if r[0] is not None]
+            if fts_query:
+                where_sql = (" AND " + " AND ".join(where_clauses)) if where_clauses else ""
+                sql = f"""
+                    WITH fts_hits AS (
+                        SELECT DISTINCT item_id FROM chunks_fts WHERE chunks_fts MATCH ?
+                    )
+                    SELECT CAST(substr(i.primary_date, 1, 4) AS INTEGER) AS yr, COUNT(*) AS cnt
+                    FROM fts_hits f
+                    JOIN items i ON i.id = f.item_id
+                    WHERE i.primary_date IS NOT NULL
+                      AND length(i.primary_date) >= 4
+                      AND CAST(substr(i.primary_date, 1, 4) AS INTEGER) BETWEEN 1850 AND 2100
+                      {where_sql}
+                    GROUP BY yr
+                    ORDER BY yr ASC
+                """
+                rows = conn.execute(sql, [fts_query, *params]).fetchall()
+            else:
+                base_conds = [
+                    "i.primary_date IS NOT NULL",
+                    "length(i.primary_date) >= 4",
+                    "CAST(substr(i.primary_date, 1, 4) AS INTEGER) BETWEEN 1850 AND 2100",
+                    *where_clauses,
+                ]
+                where_sql = "WHERE " + " AND ".join(base_conds)
+                sql = f"""
+                    SELECT CAST(substr(i.primary_date, 1, 4) AS INTEGER) AS yr, COUNT(*) AS cnt
+                    FROM items i
+                    {where_sql}
+                    GROUP BY yr
+                    ORDER BY yr ASC
+                """
+                rows = conn.execute(sql, params).fetchall()
+        years = [{"year": int(r["yr"]), "count": int(r["cnt"])} for r in rows if r["yr"] is not None]
+        return {"years": years}
 
+    def get_facets(
+        self,
+        *,
+        q: str = "",
+        domain: str | None = None,
+        content_type: str | None = None,
+        content_types: list[str] | None = None,
+        source_platform: str | None = None,
+        extension: str | None = None,
+        extraction_status: str | None = None,
+        availability: str | None = None,
+        source_id: str | None = None,
+        privacy_label: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        month_day: str | None = None,
+        country: str | None = None,
+        city: str | None = None,
+        tag: str | None = None,
+        tag_type: str | None = None,
+        person_id: str | None = None,
+        concept_id: str | None = None,
+        unclassified_only: bool = False,
+        include_children: bool = True,
+        exclude_containers: bool = False,
+        has_text: bool = False,
+        has_notes: bool = False,
+        has_location: bool = False,
+    ) -> dict[str, Any]:
+        where_clauses, params = self._build_search_where(
+            domain=domain,
+            content_type=content_type,
+            content_types=content_types,
+            source_platform=source_platform,
+            extension=extension,
+            extraction_status=extraction_status,
+            availability=availability,
+            source_id=source_id,
+            privacy_label=privacy_label,
+            year_from=year_from,
+            year_to=year_to,
+            date_from=date_from,
+            date_to=date_to,
+            month_day=month_day,
+            country=country,
+            city=city,
+            tag=tag,
+            tag_type=tag_type,
+            person_id=person_id,
+            concept_id=concept_id,
+            unclassified_only=unclassified_only,
+            include_children=include_children,
+            exclude_containers=exclude_containers,
+            has_text=has_text,
+            has_notes=has_notes,
+            has_location=has_location,
+        )
+        fts_query = build_fts_query(q)
+        is_filtered = bool(fts_query or where_clauses)
+
+        with self.db.read() as conn:
             total_items = int(conn.execute("SELECT COUNT(*) FROM items").fetchone()[0])
             total_chunks = int(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
             total_sources = int(conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0])
+
+            if not is_filtered:
+                def counts(sql: str) -> list[dict[str, Any]]:
+                    return [{"value": r[0], "count": int(r[1])} for r in conn.execute(sql).fetchall() if r[0] is not None]
+
+                return {
+                    "filtered": False,
+                    "totals": {
+                        "items": total_items,
+                        "chunks": total_chunks,
+                        "sources": total_sources,
+                    },
+                    "domains": counts("SELECT domain, COUNT(*) FROM items GROUP BY domain ORDER BY COUNT(*) DESC, domain ASC"),
+                    "sources": [
+                        {"value": r[0], "label": r[1], "count": int(r[2])}
+                        for r in conn.execute(
+                            """
+                            SELECT i.source_id, COALESCE(s.name, i.source_id) AS label, COUNT(*) AS cnt
+                            FROM items i
+                            LEFT JOIN sources s ON s.id = i.source_id
+                            WHERE i.source_id IS NOT NULL
+                            GROUP BY i.source_id
+                            ORDER BY cnt DESC, label ASC
+                            """
+                        ).fetchall()
+                    ],
+                    "content_types": counts(
+                        "SELECT content_type, COUNT(*) FROM items GROUP BY content_type ORDER BY COUNT(*) DESC, content_type ASC"
+                    ),
+                    "source_platforms": counts(
+                        "SELECT source_platform, COUNT(*) FROM items GROUP BY source_platform ORDER BY COUNT(*) DESC, source_platform ASC"
+                    ),
+                    "extraction_statuses": counts(
+                        "SELECT extraction_status, COUNT(*) FROM items GROUP BY extraction_status ORDER BY COUNT(*) DESC"
+                    ),
+                    "availability": counts(
+                        "SELECT availability, COUNT(*) FROM items GROUP BY availability ORDER BY COUNT(*) DESC"
+                    ),
+                    "privacy_labels": counts(
+                        "SELECT privacy_label, COUNT(*) FROM items WHERE privacy_label IS NOT NULL AND privacy_label != '' GROUP BY privacy_label ORDER BY COUNT(*) DESC"
+                    ),
+                    "countries": counts(
+                        "SELECT country, COUNT(DISTINCT item_id) FROM item_locations WHERE country IS NOT NULL AND country != '' GROUP BY country ORDER BY COUNT(DISTINCT item_id) DESC, country ASC LIMIT 50"
+                    ),
+                    "years": counts(
+                        "SELECT date_year, COUNT(DISTINCT item_id) FROM item_dates WHERE date_year IS NOT NULL GROUP BY date_year ORDER BY date_year DESC"
+                    ),
+                    "top_people": [
+                        {
+                            "person_id": r["person_id"],
+                            "value": r["label"],
+                            "count": int(r["cnt"]),
+                            "is_primary_user": bool(r["is_primary_user"]),
+                        }
+                        for r in conn.execute(
+                            """
+                            SELECT
+                                p.id AS person_id,
+                                p.display_name AS label,
+                                p.is_primary_user AS is_primary_user,
+                                COUNT(DISTINCT ip.item_id) AS cnt
+                            FROM item_people ip
+                            JOIN people p ON p.id = ip.person_id
+                            WHERE p.status = 'active'
+                            GROUP BY p.id
+                            ORDER BY cnt DESC, lower(p.display_name) ASC
+                            LIMIT 40
+                            """
+                        ).fetchall()
+                    ],
+                    "top_concepts": [
+                        {
+                            "concept_id": r["concept_id"],
+                            "label": r["label"],
+                            "kind": r["kind"],
+                            "count": int(r["cnt"]),
+                        }
+                        for r in conn.execute(
+                            """
+                            SELECT
+                                c.id AS concept_id,
+                                c.pref_label AS label,
+                                c.concept_kind AS kind,
+                                COUNT(DISTINCT ic.item_id) AS cnt
+                            FROM item_concepts ic
+                            JOIN concepts c ON c.id = ic.concept_id
+                            WHERE c.status IN ('canonical', 'unreviewed')
+                            GROUP BY c.id
+                            ORDER BY cnt DESC, lower(c.pref_label) ASC
+                            LIMIT 40
+                            """
+                        ).fetchall()
+                    ],
+                    "top_tags": [
+                        {"tag_type": r[0], "value": r[1], "count": int(r[2])}
+                        for r in conn.execute(
+                            """
+                            SELECT MIN(t.tag_type) AS tag_type, MIN(t.value) AS label, COUNT(DISTINCT t.item_id) AS cnt
+                            FROM item_tags t
+                            WHERE t.tag_type != 'person'
+                              AND t.normalized_value NOT IN (
+                                  SELECT lower(p.display_name)
+                                  FROM people p
+                                  WHERE p.status = 'active'
+                              )
+                              AND t.normalized_value NOT IN (
+                                  SELECT pi.normalized_value
+                                  FROM person_identities pi
+                                  JOIN people p ON p.id = pi.person_id
+                                  WHERE p.status = 'active'
+                                    AND pi.identifier_type IN ('name', 'xmp_face', 'alias', 'email')
+                              )
+                            GROUP BY t.normalized_value
+                            ORDER BY cnt DESC, label ASC
+                            LIMIT 40
+                            """
+                        ).fetchall()
+                    ],
+                }
+
+            # Filtered facets: compute once via a single CTE per facet query
+            if fts_query:
+                where_sql = (" AND " + " AND ".join(where_clauses)) if where_clauses else ""
+                cte_sql = f"""
+                    WITH fts_hits AS (
+                        SELECT DISTINCT item_id FROM chunks_fts WHERE chunks_fts MATCH ?
+                    ),
+                    fi AS MATERIALIZED (
+                        SELECT i.id, i.domain, i.source_id, i.content_type, i.source_platform,
+                               i.extraction_status, i.availability, i.privacy_label, i.primary_date
+                        FROM fts_hits f
+                        JOIN items i ON i.id = f.item_id
+                        WHERE 1=1 {where_sql}
+                    )
+                """
+                cte_params: list[Any] = [fts_query, *params]
+            else:
+                where_sql = "WHERE " + " AND ".join(where_clauses)
+                cte_sql = f"""
+                    WITH fi AS MATERIALIZED (
+                        SELECT i.id, i.domain, i.source_id, i.content_type, i.source_platform,
+                               i.extraction_status, i.availability, i.privacy_label, i.primary_date
+                        FROM items i
+                        {where_sql}
+                    )
+                """
+                cte_params = list(params)
+
+            def fcounts(select_sql: str) -> list[dict[str, Any]]:
+                rows = conn.execute(f"{cte_sql} {select_sql}", cte_params).fetchall()
+                return [{"value": r[0], "count": int(r[1])} for r in rows if r[0] is not None]
+
             return {
+                "filtered": True,
                 "totals": {
                     "items": total_items,
                     "chunks": total_chunks,
                     "sources": total_sources,
                 },
-                "domains": counts("SELECT domain, COUNT(*) FROM items GROUP BY domain ORDER BY COUNT(*) DESC, domain ASC"),
+                "domains": fcounts("SELECT domain, COUNT(*) FROM fi GROUP BY domain ORDER BY COUNT(*) DESC, domain ASC"),
                 "sources": [
                     {"value": r[0], "label": r[1], "count": int(r[2])}
                     for r in conn.execute(
-                        """
-                        SELECT i.source_id, COALESCE(s.name, i.source_id) AS label, COUNT(*) AS cnt
-                        FROM items i
-                        LEFT JOIN sources s ON s.id = i.source_id
-                        WHERE i.source_id IS NOT NULL
-                        GROUP BY i.source_id
+                        f"""{cte_sql}
+                        SELECT fi.source_id, COALESCE(s.name, fi.source_id) AS label, COUNT(*) AS cnt
+                        FROM fi
+                        LEFT JOIN sources s ON s.id = fi.source_id
+                        WHERE fi.source_id IS NOT NULL
+                        GROUP BY fi.source_id
                         ORDER BY cnt DESC, label ASC
-                        """
+                        """,
+                        cte_params,
                     ).fetchall()
                 ],
-                "content_types": counts(
-                    "SELECT content_type, COUNT(*) FROM items GROUP BY content_type ORDER BY COUNT(*) DESC, content_type ASC"
+                "content_types": fcounts(
+                    "SELECT content_type, COUNT(*) FROM fi GROUP BY content_type ORDER BY COUNT(*) DESC, content_type ASC"
                 ),
-                "source_platforms": counts(
-                    "SELECT source_platform, COUNT(*) FROM items GROUP BY source_platform ORDER BY COUNT(*) DESC, source_platform ASC"
+                "source_platforms": fcounts(
+                    "SELECT source_platform, COUNT(*) FROM fi GROUP BY source_platform ORDER BY COUNT(*) DESC, source_platform ASC"
                 ),
-                "extraction_statuses": counts(
-                    "SELECT extraction_status, COUNT(*) FROM items GROUP BY extraction_status ORDER BY COUNT(*) DESC"
+                "extraction_statuses": fcounts(
+                    "SELECT extraction_status, COUNT(*) FROM fi GROUP BY extraction_status ORDER BY COUNT(*) DESC"
                 ),
-                "availability": counts(
-                    "SELECT availability, COUNT(*) FROM items GROUP BY availability ORDER BY COUNT(*) DESC"
+                "availability": fcounts(
+                    "SELECT availability, COUNT(*) FROM fi GROUP BY availability ORDER BY COUNT(*) DESC"
                 ),
-                "countries": counts(
-                    "SELECT country, COUNT(DISTINCT item_id) FROM item_locations WHERE country IS NOT NULL AND country != '' GROUP BY country ORDER BY COUNT(DISTINCT item_id) DESC, country ASC LIMIT 50"
+                "privacy_labels": fcounts(
+                    "SELECT privacy_label, COUNT(*) FROM fi WHERE privacy_label IS NOT NULL AND privacy_label != '' GROUP BY privacy_label ORDER BY COUNT(*) DESC"
                 ),
-                "years": counts(
-                    "SELECT date_year, COUNT(DISTINCT item_id) FROM item_dates WHERE date_year IS NOT NULL GROUP BY date_year ORDER BY date_year DESC"
+                "countries": fcounts(
+                    """
+                    SELECT l.country, COUNT(DISTINCT l.item_id)
+                    FROM item_locations l
+                    JOIN fi ON fi.id = l.item_id
+                    WHERE l.country IS NOT NULL AND l.country != ''
+                    GROUP BY l.country
+                    ORDER BY COUNT(DISTINCT l.item_id) DESC, l.country ASC
+                    LIMIT 50
+                    """
+                ),
+                "years": fcounts(
+                    """
+                    SELECT CAST(substr(primary_date, 1, 4) AS INTEGER) AS yr, COUNT(*)
+                    FROM fi
+                    WHERE primary_date IS NOT NULL AND length(primary_date) >= 4
+                      AND CAST(substr(primary_date, 1, 4) AS INTEGER) BETWEEN 1850 AND 2100
+                    GROUP BY yr
+                    ORDER BY yr DESC
+                    """
                 ),
                 "top_people": [
                     {
@@ -1835,44 +2346,47 @@ class ItemsRepository:
                         "is_primary_user": bool(r["is_primary_user"]),
                     }
                     for r in conn.execute(
-                        """
+                        f"""{cte_sql}
                         SELECT
                             p.id AS person_id,
                             p.display_name AS label,
                             p.is_primary_user AS is_primary_user,
                             COUNT(DISTINCT ip.item_id) AS cnt
                         FROM item_people ip
+                        JOIN fi ON fi.id = ip.item_id
                         JOIN people p ON p.id = ip.person_id
                         WHERE p.status = 'active'
                         GROUP BY p.id
                         ORDER BY cnt DESC, lower(p.display_name) ASC
                         LIMIT 40
-                        """
+                        """,
+                        cte_params,
                     ).fetchall()
                 ],
-                "top_tags": [
-                    {"tag_type": r[0], "value": r[1], "count": int(r[2])}
+                "top_concepts": [
+                    {
+                        "concept_id": r["concept_id"],
+                        "label": r["label"],
+                        "kind": r["kind"],
+                        "count": int(r["cnt"]),
+                    }
                     for r in conn.execute(
-                        """
-                        SELECT MIN(t.tag_type) AS tag_type, MIN(t.value) AS label, COUNT(DISTINCT t.item_id) AS cnt
-                        FROM item_tags t
-                        WHERE t.tag_type != 'person'
-                          AND t.normalized_value NOT IN (
-                              SELECT lower(p.display_name)
-                              FROM people p
-                              WHERE p.status = 'active'
-                          )
-                          AND t.normalized_value NOT IN (
-                              SELECT pi.normalized_value
-                              FROM person_identities pi
-                              JOIN people p ON p.id = pi.person_id
-                              WHERE p.status = 'active'
-                                AND pi.identifier_type IN ('name', 'xmp_face', 'alias', 'email')
-                          )
-                        GROUP BY t.normalized_value
-                        ORDER BY cnt DESC, label ASC
+                        f"""{cte_sql}
+                        SELECT
+                            c.id AS concept_id,
+                            c.pref_label AS label,
+                            c.concept_kind AS kind,
+                            COUNT(DISTINCT ic.item_id) AS cnt
+                        FROM item_concepts ic
+                        JOIN fi ON fi.id = ic.item_id
+                        JOIN concepts c ON c.id = ic.concept_id
+                        WHERE c.status IN ('canonical', 'unreviewed')
+                        GROUP BY c.id
+                        ORDER BY cnt DESC, lower(c.pref_label) ASC
                         LIMIT 40
-                        """
+                        """,
+                        cte_params,
                     ).fetchall()
                 ],
+                "top_tags": [],
             }

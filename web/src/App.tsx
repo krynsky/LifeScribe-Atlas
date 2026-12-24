@@ -16,6 +16,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SourcesPage } from './pages/SourcesPage';
 import { TagsPage } from './pages/TagsPage';
 import { TimelinePage } from './pages/TimelinePage';
+import { UserGuidePage } from './pages/UserGuidePage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,8 +38,9 @@ export function App() {
       <BrowserRouter>
         <AppShell>
           <Routes>
-            <Route path="/" element={<Navigate to="/overview" replace />} />
-            <Route path="/overview" element={<OverviewPage />} />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<OverviewPage />} />
+            <Route path="/overview" element={<Navigate to="/dashboard" replace />} />
             <Route path="/timeline" element={<TimelinePage />} />
             <Route path="/map" element={<MapPage />} />
             <Route path="/domains" element={<DomainsPage />} />
@@ -56,7 +58,9 @@ export function App() {
             <Route path="/tags" element={<TagsPage />} />
             <Route path="/rules" element={<RulesTriagePage />} />
             <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/overview" replace />} />
+            <Route path="/guide" element={<UserGuidePage />} />
+            <Route path="/user-guide" element={<Navigate to="/guide" replace />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </AppShell>
       </BrowserRouter>
