@@ -18,6 +18,17 @@ All powered by your own data, on your own computer.
 
 *Your history. Your data. Your discoveries.*
 
+[![Try Interactive Demo](https://img.shields.io/badge/%E2%96%B6%20Try%20Interactive%20Demo-lifescribe.us%2Fatlas%2Fdemo-4054b2?style=for-the-badge)](https://lifescribe.us/atlas/demo) [![Website](https://img.shields.io/badge/Learn%20More-lifescribe.us%2Fatlas-1e293b?style=for-the-badge)](https://lifescribe.us/atlas)
+
+> [!TIP]
+> **Want to explore before installing?** Launch the **[Interactive Live Demo](https://lifescribe.us/atlas/demo)** right in your browser with a fictional 40-year archive (**Alicia Smith**, 1986–2026) and a 7-stop Guided Tour across Dashboard, Timeline, Map, Reader, Family, Finance, and Health. Once installed locally, you can also toggle the built-in **Sample Archive** anytime from the Dashboard or **Settings → Storage** without touching your personal data.
+
+<p align="center">
+  <a href="https://lifescribe.us/atlas/demo">
+    <img src="docs/images/atlas-dashboard.png" alt="LifeScribe Atlas dashboard showing decades of indexed photos, messages, documents, places, and analytics" width="100%" />
+  </a>
+</p>
+
 ---
 
 A local-first, single-person personal digital life atlas and analytics platform. LifeScribe Atlas indexes heterogeneous personal files, documents, service exports, chats, emails, calls, health & financial records, genealogy trees, and photo/video metadata + transcripts into a single structured SQLite repository — providing **automatic LLM-free visualizations, statistics, and hybrid search**, plus **optional AI chat and local MCP access** — without copying your original files or sending your data to the cloud.
