@@ -606,11 +606,24 @@ export function ChatPage() {
     if (effectiveProviderId === 'none') {
       return { label: 'Zero-AI · Local SQLite', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
     }
-    const loc = activeSavedProvider?.locality || 'local';
-    if (loc === 'local') return { label: '100% Local LLM', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+    const loc = activeSavedProvider?.locality || 'loopback';
+    if (loc === 'loopback' || loc === 'local') {
+      return { label: '100% Local LLM', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+    }
     if (loc === 'lan') return { label: 'Private LAN LLM', cls: 'bg-sky-50 text-sky-800 border-sky-200' };
     return { label: 'Cloud LLM', cls: 'bg-amber-50 text-amber-900 border-amber-200' };
   }, [effectiveProviderId, activeSavedProvider?.locality]);
+
+  const formatLocalityLabel = (locality: string) => {
+    if (locality === 'loopback' || locality === 'local') return 'Local';
+    if (locality === 'lan') return 'LAN';
+    if (locality === 'cloud') return 'Cloud';
+    return locality;
+  };
+
+  const reportsModelLoadState = Array.isArray(probedModels?.loaded_models);
+  const isSelectedModelLoaded =
+    !reportsModelLoadState || (selectedModel ? (probedModels?.loaded_models || []).includes(selectedModel) : false);
 
   const lastUserMessage = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -803,7 +816,7 @@ export function ChatPage() {
                   .sort((a, b) => a.display_name.localeCompare(b.display_name, undefined, { sensitivity: 'base' }))
                   .map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.display_name} ({p.locality})
+                      {p.display_name} ({formatLocalityLabel(p.locality)})
                     </option>
                   ))}
               </select>
@@ -825,7 +838,9 @@ export function ChatPage() {
                         .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
                         .map((m) => (
                           <option key={m} value={m}>
-                            {m}
+                            {reportsModelLoadState && (probedModels.loaded_models || []).includes(m)
+                              ? `${m} (loaded)`
+                              : m}
                           </option>
                         ))}
                     </select>
@@ -840,11 +855,19 @@ export function ChatPage() {
                     />
                   )}
                   <span
-                    className={`h-2 w-2 rounded-full ${probedModels?.online ? 'bg-emerald-500' : 'bg-stone-300'}`}
+                    className={`h-2 w-2 rounded-full ${
+                      !probedModels?.online
+                        ? 'bg-stone-300'
+                        : isSelectedModelLoaded
+                          ? 'bg-emerald-500'
+                          : 'bg-amber-400'
+                    }`}
                     title={
-                      probedModels?.online
-                        ? `Online (${probedModels.models.length} models)`
-                        : probedModels?.error || 'Checking status…'
+                      !probedModels?.online
+                        ? probedModels?.error || 'Checking status…'
+                        : isSelectedModelLoaded
+                          ? `Online (${probedModels.models.length} models)`
+                          : 'Server online · model not loaded yet (Atlas will auto-load on send, or load it in Unsloth Studio)'
                     }
                   />
                 </>

@@ -93,3 +93,9 @@ This file captures project-level build workflows, architecture rules, and produc
 - **Instagram / Threads**: Automatically skip non-reply Threads cross-posts whose attached media SHA-256 matches a sibling Instagram post/reel.
 - **Twitter / Instagram media**: Prioritize original tweet/post/DM timestamps over file mtime, and apply the platform badge (e.g., Twitter/X) to social videos.
 - **Facebook**: Exclude standalone comments that lack original post context; deduplicate notes.
+- **Keep Supported Data Sources synchronized when adding extractors**: Whenever a new extractor or supported file format is added to `backend/src/lifescribe/extractors/registry.py`, update the extractor counts and Supported Data Sources breakdown table in **all five places**:
+  1. `backend/src/lifescribe/extractors/registry.py` (`get_capabilities()`)
+  2. `README.md` (`Supported Formats & Data Sources`)
+  3. `docs/USER_GUIDE.md` (`Supported Data Sources & Extractors`)
+  4. `web/src/pages/SourcesPage.tsx` (`Supported File Types & Platform Data Imports` table & extension chips, keeping extension lists sorted alphabetically)
+  5. `D:\My Data\My Apps\LifeScribe\apps\web\src\app\(marketing)\atlas\page.tsx` (`supportedSources` table on the `/atlas` product page)
