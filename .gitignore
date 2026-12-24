@@ -9,6 +9,8 @@ __pycache__/
 # Frontend
 web/node_modules/
 web/dist/
+web/dist-demo/
+web/demo-static/
 web/.vite/
 *.tsbuildinfo
 

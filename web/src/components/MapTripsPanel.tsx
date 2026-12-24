@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AnalyticsMapTripsResponse, MapFlightArc, MapTrip } from '../api/client';
 import { formatDateShort, formatDwellDuration } from '../lib/mapLayers';
+import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 interface Props {
   tripsData?: AnalyticsMapTripsResponse;
@@ -174,7 +175,7 @@ export function MapTripsPanel({
                 >
                   {trip.cover_photo_id ? (
                     <img
-                      src={`/api/items/${encodeURIComponent(trip.cover_photo_id)}/thumbnail`}
+                      src={itemThumbnailUrl(trip.cover_photo_id)}
                       alt={trip.title}
                       loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"

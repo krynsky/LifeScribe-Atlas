@@ -67,6 +67,7 @@ import {
   timeGradientColor,
   type MapStyleId,
 } from '../lib/mapLayers';
+import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 type MapTab = 'explore' | 'trips' | 'analytics';
 type RangeMode = 'all' | 'day' | 'range';
@@ -1824,7 +1825,7 @@ export function MapPage() {
                               title={`Inspect ${v.title}`}
                             >
                               <img
-                                src={`/api/items/${v.item_id}/thumbnail`}
+                                src={itemThumbnailUrl(v.item_id)}
                                 alt={v.title}
                                 className="h-full w-full object-cover"
                               />
@@ -2008,7 +2009,7 @@ export function MapPage() {
                     title="Open full photo & EXIF details"
                   >
                     <img
-                      src={`/api/items/${selectedEvent.item_id}/thumbnail`}
+                      src={itemThumbnailUrl(selectedEvent.item_id)}
                       alt={selectedEvent.title}
                       className="max-h-44 w-full object-cover transition hover:opacity-95"
                     />
@@ -2044,7 +2045,7 @@ export function MapPage() {
                         >
                           {m.has_thumbnail ? (
                             <img
-                              src={`/api/items/${m.item_id}/thumbnail`}
+                              src={itemThumbnailUrl(m.item_id)}
                               alt={m.title}
                               className="h-full w-full object-cover transition group-hover:scale-105"
                             />
@@ -2193,7 +2194,7 @@ export function MapPage() {
                       title={p.title}
                     >
                       <img
-                        src={`/api/items/${encodeURIComponent(p.item_id)}/thumbnail`}
+                        src={itemThumbnailUrl(p.item_id)}
                         alt={p.title}
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"

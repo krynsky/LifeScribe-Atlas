@@ -1,3 +1,5 @@
+import { IS_DEMO_MODE } from '../lib/mediaUrls';
+
 export interface StorageInfo {
   data_dir: string;
   db_path: string;
@@ -1344,6 +1346,10 @@ export interface SettingsResponse {
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  if (IS_DEMO_MODE) {
+    const { demoApiFetch } = await import('./demoClient');
+    return demoApiFetch<T>(path, init);
+  }
   const method = (init?.method || 'GET').toUpperCase();
   const headers = new Headers(init?.headers);
   if (method !== 'GET' && method !== 'HEAD') {
@@ -3036,6 +3042,23 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getStorage: () => apiFetch<{ storage: StorageInfo; migrations: string[] }>('/api/storage'),
+  getDemoArchiveStatus: () =>
+    apiFetch<{
+      is_demo_active: boolean;
+      demo_dir: string;
+      saved_user_dir: string | null;
+      demo_ready: boolean;
+      persona_name: string;
+    }>('/api/storage/demo-status'),
+  activateDemoArchive: () =>
+    apiFetch<{ is_demo_active: boolean; storage: StorageInfo; saved_user_dir: string | null }>(
+      '/api/storage/demo/enter',
+      { method: 'POST' },
+    ),
+  exitDemoArchive: () =>
+    apiFetch<{ is_demo_active: boolean; storage: StorageInfo }>('/api/storage/demo/exit', {
+      method: 'POST',
+    }),
 
   // Phase 2 Analytics
   getAnalyticsOverview: (
@@ -3252,6 +3275,10 @@ export async function streamChatMessage(
   },
   signal?: AbortSignal,
 ): Promise<void> {
+  if (IS_DEMO_MODE) {
+    const { demoStreamChatMessage } = await import('./demoClient');
+    return demoStreamChatMessage(payload, handlers, signal);
+  }
   const resp = await fetch('/api/chat/send', {
     method: 'POST',
     headers: {

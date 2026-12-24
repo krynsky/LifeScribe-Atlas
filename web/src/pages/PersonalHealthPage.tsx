@@ -53,6 +53,7 @@ import {
 } from '../components/HealthWidgets';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { formatContentType, formatSourcePlatform } from '../lib/labels';
+import { assetUrl } from '../lib/mediaUrls';
 
 type HealthTab = 'overview' | 'biometrics' | 'workouts' | 'labs' | 'genetics';
 type ClinicalSubView = 'records' | 'providers' | 'medications' | 'immunizations';
@@ -770,7 +771,7 @@ export function PersonalHealthPage() {
 
                     <div className="relative mx-auto mt-3 h-[430px] w-full select-none overflow-visible rounded-xl bg-teal-950">
                       <img
-                        src="/anatomy-body.jpg"
+                        src={assetUrl('anatomy-body.jpg')}
                         alt="3D Translucent Human Anatomy"
                         className="pointer-events-none mx-auto h-full w-auto object-contain"
                       />

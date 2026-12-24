@@ -1,0 +1,125 @@
+name: Sync Atlas Static Demo to LifeScribe Website
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/src/**"
+      - "web/public/**"
+      - "web/index.html"
+      - "web/package.json"
+      - "web/vite.config.ts"
+      - "backend/src/lifescribe/demo/**"
+      - "backend/src/lifescribe/api/**"
+      - "backend/src/lifescribe/db/repositories/**"
+      - "scripts/export_demo_data.py"
+      - ".github/workflows/sync-atlas-demo.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-atlas-demo
+  cancel-in-progress: true
+
+jobs:
+  build-and-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout LifeScribe Atlas
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python runtime dependencies for demo export
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install \
+            "fastapi>=0.115,<1" \
+            "uvicorn>=0.30,<1" \
+            "pydantic>=2.9,<3" \
+            "python-multipart>=0.0.20" \
+            "httpx>=0.28,<1" \
+            "pypdf>=5,<7" \
+            "python-docx>=1.1,<2" \
+            "openpyxl>=3.1,<4" \
+            "xlrd>=2,<3" \
+            "python-pptx>=1,<2" \
+            "Pillow>=11,<13" \
+            "beautifulsoup4>=4.12,<5" \
+            "charset-normalizer>=3,<4" \
+            "defusedxml>=0.7,<1" \
+            "geonamescache>=3.0.2" \
+            "sqlite-vec>=0.1.9" \
+            "watchdog>=6.0,<7" \
+            "extract-msg>=0.55,<1"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Export Alicia Smith static demo snapshots & media
+        env:
+          PYTHONPATH: backend/src
+        run: python scripts/export_demo_data.py
+
+      - name: Build static Vite demo bundle
+        working-directory: web
+        run: npm run build:demo
+
+      - name: Check whether LIFESCRIBE_REPO_TOKEN secret is configured
+        id: check_secret
+        env:
+          TOKEN: ${{ secrets.LIFESCRIBE_REPO_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Atlas Static Demo Build Passed"
+              echo "Built \`web/dist-demo\` successfully."
+              echo ""
+              echo "Note: \`LIFESCRIBE_REPO_TOKEN\` secret is not configured in this repository, so cloud-side push to \`krynsky/LifeScribe\` was skipped (local \`pre-push\` hook still syncs automatically when pushing from your machine)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Checkout krynsky/LifeScribe website repo
+        if: steps.check_secret.outputs.has_token == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: krynsky/LifeScribe
+          ref: master
+          path: lifescribe-web
+          token: ${{ secrets.LIFESCRIBE_REPO_TOKEN }}
+
+      - name: Sync /atlas/demo bundle and push to master
+        if: steps.check_secret.outputs.has_token == 'true'
+        run: |
+          TARGET="lifescribe-web/apps/web/public/atlas/demo"
+          rm -rf "$TARGET"
+          mkdir -p "$TARGET"
+          cp -R web/dist-demo/. "$TARGET/"
+
+          cd lifescribe-web
+          if [ -z "$(git status --porcelain -- apps/web/public/atlas/demo)" ]; then
+            echo "No changes in /atlas/demo; skipping commit."
+            exit 0
+          fi
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- apps/web/public/atlas/demo
+          git commit --no-verify -m "chore(atlas): auto-sync /atlas/demo from LifeScribe-Atlas@${SHORT_SHA}" -- apps/web/public/atlas/demo
+          git push origin master

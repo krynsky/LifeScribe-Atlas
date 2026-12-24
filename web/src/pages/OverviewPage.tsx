@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ArrowRight,
@@ -45,6 +45,7 @@ import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../compone
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { OverviewTravelMap } from '../components/OverviewTravelMap';
 import { formatContentType, formatSourcePlatform } from '../lib/labels';
+import { IS_DEMO_MODE, itemThumbnailUrl } from '../lib/mediaUrls';
 
 const TIMELINE_SERIES = [
   { key: 'documents', label: 'Documents & Office', color: '#4054b2' },
@@ -98,6 +99,11 @@ function formatRelativeScan(iso: string | null | undefined): string {
 
 export function OverviewPage() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const enterDemoMutation = useMutation({
+    mutationFn: () => api.activateDemoArchive(),
+    onSuccess: () => qc.invalidateQueries(),
+  });
   const [searchInput, setSearchInput] = useState('');
   const [includeSelf, setIncludeSelf] = useState(false);
   const [otdSeed, setOtdSeed] = useState(0);
@@ -462,12 +468,25 @@ export function OverviewPage() {
           <p className="mx-auto mt-1 max-w-md text-xs text-stone-500">
             Register a local folder or file in <strong>Import</strong> and your Timeline, Map, Domains, Finance, Health, and Family hubs will populate automatically.
           </p>
-          <Link
-            to="/sources"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800"
-          >
-            Go to Import <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            <Link
+              to="/sources"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800"
+            >
+              Go to Import <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+            {!IS_DEMO_MODE && (
+              <button
+                type="button"
+                disabled={enterDemoMutation.isPending}
+                onClick={() => enterDemoMutation.mutate()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                {enterDemoMutation.isPending ? 'Loading Sample Archive…' : 'Explore Sample Archive (Alicia Smith)'}
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <>
@@ -722,7 +741,7 @@ export function OverviewPage() {
                         title={photo.title}
                       >
                         <img
-                          src={`/api/items/${encodeURIComponent(photo.id)}/thumbnail`}
+                          src={itemThumbnailUrl(photo.id)}
                           alt={photo.title}
                           loading="lazy"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -861,7 +880,7 @@ export function OverviewPage() {
                               className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100"
                             >
                               <img
-                                src={`/api/items/${encodeURIComponent(item.id)}/thumbnail`}
+                                src={itemThumbnailUrl(item.id)}
                                 alt={item.title}
                                 loading="lazy"
                                 className="h-full w-full object-cover transition-transform group-hover:scale-105"

@@ -50,6 +50,7 @@ import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../compone
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { formatContentType, formatSourcePlatform } from '../lib/labels';
+import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 interface LiveTurn {
   userContent: string;
@@ -1555,7 +1556,7 @@ function CitationStrip({
                   className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100"
                 >
                   <img
-                    src={`/api/items/${encodeURIComponent(c.item_id)}/thumbnail`}
+                    src={itemThumbnailUrl(c.item_id)}
                     alt={c.title}
                     loading="lazy"
                     className="h-full w-full object-cover"

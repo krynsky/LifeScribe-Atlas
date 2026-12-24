@@ -37,6 +37,7 @@ import {
 } from '../api/client';
 import type { FilteredItemsDrawerRequest } from './FilteredItemsDrawer';
 import { formatContentType } from '../lib/labels';
+import { genealogyPhotoUrl, itemThumbnailUrl } from '../lib/mediaUrls';
 
 const ACTIVITY_SERIES = [
   { key: 'photos_videos', label: 'Photos & Videos', color: '#d97706' },
@@ -387,7 +388,7 @@ export function FamilyOverviewTab({
                     title={`${photo.title}${photo.people_names.length ? ` — ${photo.people_names.join(', ')}` : ''}`}
                   >
                     <img
-                      src={`/api/items/${encodeURIComponent(photo.id)}/thumbnail`}
+                      src={itemThumbnailUrl(photo.id)}
                       alt={photo.title}
                       loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -542,7 +543,7 @@ export function FamilyOverviewTab({
                   >
                     {c.has_local_photo ? (
                       <img
-                        src={`/api/genealogy/individuals/${encodeURIComponent(c.individual_id)}/photo`}
+                        src={genealogyPhotoUrl(c.individual_id)}
                         alt={c.display_name}
                         className="h-9 w-9 shrink-0 rounded-full border border-stone-200 object-cover"
                         loading="lazy"

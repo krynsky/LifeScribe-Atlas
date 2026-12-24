@@ -47,6 +47,7 @@ import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../compone
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { ReaderTimelineStrip } from '../components/ReaderTimelineStrip';
 import { computeAgeAtDate, formatContentType, formatSourcePlatform } from '../lib/labels';
+import { genealogyPhotoUrl, itemThumbnailUrl } from '../lib/mediaUrls';
 
 type ViewMode = 'hourglass' | 'ancestors' | 'descendants';
 type MainTab = 'overview' | 'tree' | 'directory' | 'milestones' | 'roots' | 'heritage';
@@ -235,7 +236,7 @@ function PersonCard({
     >
       {ind.has_local_photo ? (
         <img
-          src={`/api/genealogy/individuals/${encodeURIComponent(ind.id)}/photo`}
+          src={genealogyPhotoUrl(ind.id)}
           alt={label}
           className="h-9 w-9 shrink-0 rounded-full border border-stone-200 object-cover"
           loading="lazy"
@@ -1186,7 +1187,7 @@ export function FamilyTreePage() {
                   <div className="flex items-start gap-3.5 border-b border-stone-100 pb-4">
                     {selectedInd.has_local_photo ? (
                       <img
-                        src={`/api/genealogy/individuals/${encodeURIComponent(selectedInd.id)}/photo`}
+                        src={genealogyPhotoUrl(selectedInd.id)}
                         alt={displayCardName(selectedInd)}
                         className="h-14 w-14 shrink-0 rounded-full border border-stone-200 object-cover"
                       />
@@ -1269,7 +1270,7 @@ export function FamilyTreePage() {
                               title={ph.title}
                             >
                               <img
-                                src={`/api/items/${encodeURIComponent(ph.id)}/thumbnail`}
+                                src={itemThumbnailUrl(ph.id)}
                                 alt={ph.title}
                                 loading="lazy"
                                 className="h-full w-full object-cover transition-transform group-hover:scale-105"
