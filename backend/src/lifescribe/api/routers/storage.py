@@ -473,3 +473,33 @@ def migrate_storage_directory(request: Request, body: StorageTargetRequest) -> d
         "migration": summary,
         "migrations": rt.db.applied_migrations(),
     }
+
+
+@router.get("/storage/demo-status")
+def get_demo_archive_status(request: Request) -> dict[str, Any]:
+    """Report whether the isolated in-app Alicia Smith sample archive is currently active."""
+    return request.app.state.runtime.demo_status()
+
+
+@router.post("/storage/demo/enter")
+def enter_demo_archive(request: Request) -> dict[str, Any]:
+    """Switch live runtime into the isolated Alicia Smith sample archive without modifying bootstrap.json."""
+    rt = request.app.state.runtime
+    cfg = rt.enter_demo_archive()
+    st = rt.demo_status()
+    return {
+        "is_demo_active": st["is_demo_active"],
+        "storage": cfg.to_dict(),
+        "saved_user_dir": st["saved_user_dir"],
+    }
+
+
+@router.post("/storage/demo/exit")
+def exit_demo_archive(request: Request) -> dict[str, Any]:
+    """Return from the isolated Alicia Smith sample archive back to the user's real archive."""
+    rt = request.app.state.runtime
+    cfg = rt.exit_demo_archive()
+    return {
+        "is_demo_active": False,
+        "storage": cfg.to_dict(),
+    }

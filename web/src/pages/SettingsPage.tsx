@@ -20,12 +20,14 @@ import {
   Save,
   Search,
   ShieldCheck,
+  Sparkles,
   Tags,
   Trash2,
   UserRound,
   X,
 } from 'lucide-react';
 import { api, formatBytes } from '../api/client';
+import { IS_DEMO_MODE } from '../lib/mediaUrls';
 import { LocalBrowserModal } from '../components/LocalBrowserModal';
 import { SettingsAIPanel } from '../components/SettingsAIPanel';
 import { SettingsDomainsPanel } from '../components/SettingsDomainsPanel';
@@ -62,6 +64,27 @@ export function SettingsPage() {
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const { data: storageData } = useQuery({ queryKey: ['storage'], queryFn: api.getStorage });
   const { data: systemStatus } = useQuery({ queryKey: ['system-status'], queryFn: api.getSystemStatus });
+  const { data: demoStatus } = useQuery({
+    queryKey: ['demo-archive-status'],
+    queryFn: api.getDemoArchiveStatus,
+    enabled: !IS_DEMO_MODE,
+  });
+
+  const enterDemoMutation = useMutation({
+    mutationFn: () => api.activateDemoArchive(),
+    onSuccess: () => {
+      qc.invalidateQueries();
+      setStorageMsg('Loaded Alicia Smith sample archive in an isolated folder. Click "Exit Sample Archive" in the top bar to return to your archive.');
+    },
+  });
+
+  const exitDemoMutation = useMutation({
+    mutationFn: () => api.exitDemoArchive(),
+    onSuccess: () => {
+      qc.invalidateQueries();
+      setStorageMsg('Returned to your active archive directory.');
+    },
+  });
 
   // Storage & preferences state
   const [switchDir, setSwitchDir] = useState('');
@@ -446,6 +469,48 @@ export function SettingsPage() {
       {/* TAB 1: STORAGE & PREFERENCES */}
       {activeTab === 'storage' && (
         <div className="space-y-6">
+          {!IS_DEMO_MODE && (
+            <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50/70 via-white to-teal-50/60 p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="max-w-2xl">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-stone-900">
+                    <Sparkles className="h-4 w-4 text-amber-600" />
+                    Sample Archive Explorer — Alicia Smith (1986–2026)
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-stone-600">
+                    Explore every LifeScribe Atlas page (Map trips, Reader chats, Family Tree &amp; 23andMe DNA, 11-year Finance ledger, and Personal Health) using a fictional sample archive stored in its own isolated folder. Your real archive and <code className="font-mono">bootstrap.json</code> are never modified.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {demoStatus?.is_demo_active ? (
+                    <button
+                      type="button"
+                      disabled={exitDemoMutation.isPending}
+                      onClick={() => exitDemoMutation.mutate()}
+                      className="rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+                    >
+                      {exitDemoMutation.isPending ? 'Returning…' : 'Exit Sample Archive'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={enterDemoMutation.isPending}
+                      onClick={() => enterDemoMutation.mutate()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                      {enterDemoMutation.isPending ? 'Loading Sample Archive…' : 'Load Sample Archive'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {(enterDemoMutation.isError || exitDemoMutation.isError) && (
+                <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
+                  {((enterDemoMutation.error || exitDemoMutation.error) as Error).message}
+                </div>
+              )}
+            </section>
+          )}
           <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
             <div className="flex items-center gap-2 text-sm font-semibold text-stone-900">
               <HardDrive className="h-4 w-4 text-teal-700" />

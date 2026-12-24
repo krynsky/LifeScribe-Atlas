@@ -18,6 +18,7 @@ import {
   formatContentType,
   formatSourcePlatform,
 } from '../lib/labels';
+import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -265,7 +266,7 @@ export function TimelineOnThisDayView({
                             className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100"
                           >
                             <img
-                              src={`/api/items/${encodeURIComponent(item.id)}/thumbnail`}
+                              src={itemThumbnailUrl(item.id)}
                               alt={item.title}
                               loading="lazy"
                               className="h-full w-full object-cover"

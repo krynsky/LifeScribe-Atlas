@@ -30,6 +30,7 @@ import {
   type AnalyticsTimelineYearReviewResponse,
 } from '../api/client';
 import { computeAgeAtDate } from '../lib/labels';
+import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -337,7 +338,7 @@ export function TimelineYearReviewPanel({
                     className="group relative aspect-square overflow-hidden rounded-xl border border-stone-200 bg-stone-100 text-left"
                   >
                     <img
-                      src={`/api/items/${encodeURIComponent(photo.id)}/thumbnail`}
+                      src={itemThumbnailUrl(photo.id)}
                       alt={photo.title}
                       loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"

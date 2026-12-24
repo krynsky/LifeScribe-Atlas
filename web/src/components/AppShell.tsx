@@ -21,11 +21,14 @@ import {
   PieChart,
   Settings,
   SlidersHorizontal,
+  Sparkles,
   Tags,
   Users,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { assetUrl, IS_DEMO_MODE } from '../lib/mediaUrls';
+import { DemoBannerAndTour } from './DemoTourOverlay';
 import { LocalBrowserModal } from './LocalBrowserModal';
 import { ProfileOnboardingBanner } from './ProfileOnboardingBanner';
 
@@ -96,6 +99,28 @@ export function AppShell({ children }: { children: ReactNode }) {
     staleTime: 60000,
   });
 
+  const { data: demoStatus } = useQuery({
+    queryKey: ['demo-archive-status'],
+    queryFn: api.getDemoArchiveStatus,
+    enabled: !lanLocked && !IS_DEMO_MODE,
+    staleTime: 15000,
+  });
+
+  const enterDemoMutation = useMutation({
+    mutationFn: () => api.activateDemoArchive(),
+    onSuccess: () => {
+      qc.invalidateQueries();
+      setSetupDismissed(true);
+    },
+  });
+
+  const exitDemoMutation = useMutation({
+    mutationFn: () => api.exitDemoArchive(),
+    onSuccess: () => {
+      qc.invalidateQueries();
+    },
+  });
+
   const setupMutation = useMutation({
     mutationFn: (dir: string) => api.setupStorage(dir),
     onSuccess: () => {
@@ -157,7 +182,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="atlas-brand fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between border-b border-white/10 px-4 lg:hidden">
         <div className="flex items-center gap-2.5 font-semibold text-white">
           <img
-            src="/logo-icon.png"
+            src={assetUrl('logo-icon.png')}
             alt="LifeScribe Atlas"
             className="h-7 w-7 shrink-0 rounded-lg shadow-2xs"
           />
@@ -189,7 +214,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         <div className="atlas-brand flex items-center gap-3 border-b border-white/10 px-5 py-4">
           <img
-            src="/logo-icon.png"
+            src={assetUrl('logo-icon.png')}
             alt="LifeScribe Atlas"
             className="h-9 w-9 shrink-0 rounded-xl shadow-xs"
           />
@@ -294,7 +319,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content */}
       <main className="min-w-0 flex-1 pt-14 lg:pt-0">
-        {needsSetup && (
+        <DemoBannerAndTour
+          localDemoActive={Boolean(!IS_DEMO_MODE && demoStatus?.is_demo_active)}
+          exitingLocalDemo={exitDemoMutation.isPending}
+          onExitLocalDemo={() => exitDemoMutation.mutate()}
+        />
+        {!IS_DEMO_MODE && needsSetup && (
           <div className="border-b border-teal-200 bg-teal-50/90 px-6 py-4">
             <div className="mx-auto flex max-w-6xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
@@ -310,13 +340,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   e.preventDefault();
                   if (effectiveSetupDir.trim()) setupMutation.mutate(effectiveSetupDir.trim());
                 }}
-                className="flex flex-1 flex-wrap items-center gap-2 md:max-w-xl"
+                className="flex flex-1 flex-wrap items-center gap-2 md:max-w-2xl"
               >
                 <input
                   type="text"
                   value={effectiveSetupDir}
                   onChange={(e) => setSetupDir(e.target.value)}
-                  className="min-w-[220px] flex-1 rounded-lg border border-teal-300 bg-white px-3 py-1.5 font-mono text-xs text-stone-800 focus:border-teal-600 focus:outline-none"
+                  className="min-w-[200px] flex-1 rounded-lg border border-teal-300 bg-white px-3 py-1.5 font-mono text-xs text-stone-800 focus:border-teal-600 focus:outline-none"
                   placeholder="D:\My Data\App Data\LifeScribe Atlas"
                 />
                 <button
@@ -334,11 +364,21 @@ export function AppShell({ children }: { children: ReactNode }) {
                 >
                   {setupMutation.isPending ? 'Saving...' : 'Confirm Location'}
                 </button>
+                <button
+                  type="button"
+                  disabled={enterDemoMutation.isPending}
+                  onClick={() => enterDemoMutation.mutate()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                  title="Explore Alicia Smith's fictional sample archive in an isolated folder"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                  {enterDemoMutation.isPending ? 'Loading Demo…' : 'Try Sample Archive'}
+                </button>
               </form>
             </div>
-            {setupMutation.isError && (
+            {(setupMutation.isError || enterDemoMutation.isError) && (
               <div className="mx-auto mt-2 max-w-6xl text-xs text-rose-700">
-                {(setupMutation.error as Error).message}
+                {((setupMutation.error || enterDemoMutation.error) as Error).message}
               </div>
             )}
           </div>

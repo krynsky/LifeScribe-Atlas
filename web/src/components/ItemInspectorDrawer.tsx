@@ -26,6 +26,7 @@ import {
 import { api, formatBytes, formatDuration } from '../api/client';
 import { AvailabilityBadge, DomainBadge, ExtractionStatusBadge } from './Badges';
 import { computeAgeAtDate, formatContentType, formatSourcePlatform } from '../lib/labels';
+import { itemAudioUrl, itemOriginalUrl, itemThumbnailUrl } from '../lib/mediaUrls';
 
 interface Props {
   itemId: string | null;
@@ -293,7 +294,7 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
               {isPhoto && item.availability === 'available' && (
                 <div className="overflow-hidden rounded-xl border border-stone-200 bg-stone-950/5">
                   <img
-                    src={`/api/items/${item.id}/thumbnail`}
+                    src={itemThumbnailUrl(item.id)}
                     alt={item.title}
                     className="max-h-72 w-full object-contain"
                   />
@@ -317,7 +318,7 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
                       key={item.id}
                       controls
                       preload="metadata"
-                      src={`/api/items/${item.id}/audio`}
+                      src={itemAudioUrl(item.id)}
                       className="h-9 w-full"
                     />
                   </div>
@@ -395,7 +396,7 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
                     )}
                     {!item.parent_item_id && item.availability === 'available' && (
                       <a
-                        href={`/api/items/${item.id}/original`}
+                        href={itemOriginalUrl(item.id)}
                         className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-100"
                       >
                         <Download className="h-3 w-3" />

@@ -63,6 +63,7 @@ import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../compone
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { PlatformLifelinesChart } from '../components/PlatformLifelinesChart';
 import { formatContentType, formatSourcePlatform } from '../lib/labels';
+import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 const PALETTE = [
   '#4054b2',
@@ -880,7 +881,7 @@ export function DomainsPage() {
                       title={photo.title}
                     >
                       <img
-                        src={`/api/items/${encodeURIComponent(photo.id)}/thumbnail`}
+                        src={itemThumbnailUrl(photo.id)}
                         alt={photo.title}
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"

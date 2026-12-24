@@ -81,6 +81,7 @@ import {
   formatTimeShort,
   shiftIsoDate,
 } from '../lib/mapLayers';
+import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 const SERIES_META = [
   { key: 'documents', label: 'Documents & Office', color: '#4054b2' },
@@ -670,7 +671,7 @@ export function TimelinePage() {
               className="group relative aspect-square overflow-hidden rounded-lg border border-stone-200 bg-stone-100 text-left hover:ring-2 hover:ring-teal-500/50"
             >
               <img
-                src={`/api/items/${encodeURIComponent(photo.item_id)}/thumbnail`}
+                src={itemThumbnailUrl(photo.item_id)}
                 alt={photo.title}
                 loading="lazy"
                 className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
@@ -990,7 +991,7 @@ export function TimelinePage() {
                 className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100"
               >
                 <img
-                  src={`/api/items/${entry.item_id}/thumbnail`}
+                  src={itemThumbnailUrl(entry.item_id)}
                   alt={entry.title}
                   className="h-full w-full object-cover"
                   loading="lazy"
@@ -1004,7 +1005,7 @@ export function TimelinePage() {
                 className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 hover:ring-2 hover:ring-teal-500/40"
               >
                 <img
-                  src={`/api/items/${primaryThumbAttachment.item_id}/thumbnail`}
+                  src={itemThumbnailUrl(primaryThumbAttachment.item_id)}
                   alt={primaryThumbAttachment.title}
                   className="h-full w-full object-cover"
                   loading="lazy"
@@ -1129,7 +1130,7 @@ export function TimelinePage() {
                         className="h-12 w-12 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 hover:ring-2 hover:ring-teal-500/40"
                       >
                         <img
-                          src={`/api/items/${att.item_id}/thumbnail`}
+                          src={itemThumbnailUrl(att.item_id)}
                           alt={att.title}
                           className="h-full w-full object-cover"
                           loading="lazy"

@@ -66,6 +66,7 @@ class AppRuntime:
         self._ocr_override = ocr_override
         self._enable_watcher = enable_watcher
         self._watch_debounce_override = watch_debounce_override
+        self._pre_demo_storage: StorageConfig | None = None
         self.registry = ExtractorRegistry()
         cfg = resolve_storage_config(explicit_data_dir=explicit_data_dir, bootstrap_path=bootstrap_path)
         self._init_services(cfg)
@@ -164,8 +165,53 @@ class AppRuntime:
             close_file_loggers()
             self._init_services(new_cfg)
 
+    def demo_archive_dir(self) -> Path:
+        """Isolated directory for the in-app Alicia Smith sample archive (never touches real archive)."""
+        return (self.storage.bootstrap_path.parent / "demo-archive-alicia").resolve()
+
+    def is_demo_active(self) -> bool:
+        return self._pre_demo_storage is not None or self.storage.source == "demo"
+
+    def demo_status(self) -> dict[str, Any]:
+        demo_dir = self.demo_archive_dir()
+        return {
+            "is_demo_active": self.is_demo_active(),
+            "demo_dir": str(demo_dir),
+            "saved_user_dir": str(self._pre_demo_storage.data_dir) if self._pre_demo_storage else None,
+            "demo_ready": (demo_dir / "archive.sqlite3").is_file(),
+            "persona_name": "Alicia Smith",
+        }
+
+    def enter_demo_archive(self) -> StorageConfig:
+        """Load the isolated Alicia Smith sample archive without altering bootstrap.json or user data."""
+        from lifescribe.demo.seed import ensure_demo_archive
+
+        with self._lock:
+            if self.is_demo_active():
+                return self.storage
+            demo_dir = ensure_demo_archive(self.demo_archive_dir())
+            self._pre_demo_storage = self.storage
+            demo_cfg = StorageConfig(
+                data_dir=demo_dir,
+                source="demo",
+                needs_setup=False,
+                bootstrap_path=self.storage.bootstrap_path,
+                env_override=self.storage.env_override,
+            )
+            self.reload_storage(demo_cfg)
+            return self.storage
+
+    def exit_demo_archive(self) -> StorageConfig:
+        """Return from the isolated Alicia Smith sample archive back to the user's real archive."""
+        with self._lock:
+            target_cfg = self._pre_demo_storage or resolve_storage_config(bootstrap_path=self._bootstrap_path)
+            self._pre_demo_storage = None
+            self.reload_storage(target_cfg)
+            return self.storage
+
     def switch_storage(self, target_dir: str | Path) -> StorageConfig:
         with self._lock:
+            self._pre_demo_storage = None
             new_cfg = switch_data_dir(target_dir, bootstrap_path=self._bootstrap_path)
             self.reload_storage(new_cfg)
             return self.storage

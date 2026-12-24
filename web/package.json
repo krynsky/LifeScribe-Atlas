@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:demo": "vite --mode demo",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "build:demo": "tsc -b && vite build --mode demo",
+    "preview": "vite preview",
+    "preview:demo": "vite preview --mode demo --outDir dist-demo"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.66.0",

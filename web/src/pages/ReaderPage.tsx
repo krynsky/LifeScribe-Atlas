@@ -55,6 +55,7 @@ import {
 } from '../lib/labels';
 import { shiftIsoDate } from '../lib/mapLayers';
 import { cleanPreviewText, formatShortDate, getContentTypeBadge } from '../lib/readerParser';
+import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 type BrowseMode = 'all' | 'person';
 type DateFilterMode = 'all' | 'day' | 'range';
@@ -2286,7 +2287,7 @@ export function ReaderPage() {
                           >
                             {isPhoto ? (
                               <img
-                                src={`/api/items/${item.id}/thumbnail`}
+                                src={itemThumbnailUrl(item.id)}
                                 alt={item.title}
                                 loading="lazy"
                                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -2409,7 +2410,7 @@ export function ReaderPage() {
                           >
                             {isPhoto ? (
                               <img
-                                src={`/api/items/${item.id}/thumbnail`}
+                                src={itemThumbnailUrl(item.id)}
                                 alt=""
                                 loading="lazy"
                                 className="h-full w-full object-cover"
@@ -2898,7 +2899,7 @@ export function ReaderPage() {
                                       className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-stone-200 bg-stone-100"
                                     >
                                       <img
-                                        src={`/api/items/${it.id}/thumbnail`}
+                                        src={itemThumbnailUrl(it.id)}
                                         alt={it.title}
                                         loading="lazy"
                                         className="h-full w-full object-cover"

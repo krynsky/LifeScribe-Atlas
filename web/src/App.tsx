@@ -1,5 +1,6 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { IS_DEMO_MODE } from './lib/mediaUrls';
 import { AppShell } from './components/AppShell';
 import { ChatPage } from './pages/ChatPage';
 import { DomainsPage } from './pages/DomainsPage';
@@ -33,9 +34,10 @@ function RedirectToReader() {
 }
 
 export function App() {
+  const Router = IS_DEMO_MODE ? HashRouter : BrowserRouter;
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <Router>
         <AppShell>
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -63,7 +65,7 @@ export function App() {
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </AppShell>
-      </BrowserRouter>
+      </Router>
     </QueryClientProvider>
   );
 }

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { GenealogyIndividual } from '../api/client';
 import type { FilteredItemsDrawerRequest } from './FilteredItemsDrawer';
+import { genealogyPhotoUrl } from '../lib/mediaUrls';
 
 type DirectoryFilter = 'all' | 'immediate' | 'ancestors' | 'extended' | 'linked' | 'living' | 'deceased';
 type DirectorySort = 'items_desc' | 'birth_asc' | 'birth_desc' | 'name_asc';
@@ -252,7 +253,7 @@ export function FamilyDirectoryTab({
                         >
                           {ind.has_local_photo ? (
                             <img
-                              src={`/api/genealogy/individuals/${encodeURIComponent(ind.id)}/photo`}
+                              src={genealogyPhotoUrl(ind.id)}
                               alt={label}
                               className="h-8 w-8 shrink-0 rounded-full border border-stone-200 object-cover"
                               loading="lazy"

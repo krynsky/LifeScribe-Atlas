@@ -25,6 +25,7 @@ import {
   parseEmailContent,
   type ParsedChatMessage,
 } from '../lib/readerParser';
+import { itemAudioUrl, itemMediaUrl, itemOriginalUrl, itemThumbnailUrl } from '../lib/mediaUrls';
 
 export type ChatViewMode = 'slack' | 'irc' | 'raw';
 
@@ -426,8 +427,8 @@ export function ReaderContent({
     const dims =
       meta.width && meta.height ? `${String(meta.width)} × ${String(meta.height)}` : '';
     const isAvailable = item.availability === 'available' && !item.parent_item_id;
-    const origUrl = `/api/items/${item.id}/original`;
-    const thumbUrl = `/api/items/${item.id}/thumbnail`;
+    const origUrl = itemOriginalUrl(item.id);
+    const thumbUrl = itemThumbnailUrl(item.id);
 
     return (
       <div ref={containerRef} className="mx-auto max-w-4xl space-y-4">
@@ -548,7 +549,7 @@ export function ReaderContent({
               key={item.id}
               controls
               preload="metadata"
-              src={`/api/items/${item.id}/audio`}
+              src={itemAudioUrl(item.id)}
               className="h-10 w-full"
             />
           </div>
@@ -842,7 +843,7 @@ export function ReaderContent({
             key={item.id}
             controls
             preload="metadata"
-            src={`/api/items/${item.id}/audio`}
+            src={itemAudioUrl(item.id)}
             className="h-10 w-full"
           />
         </div>
@@ -868,7 +869,7 @@ export function ReaderContent({
         {linkedMediaUris.length > 0 && (
           <div className={`mb-6 grid gap-3 ${linkedMediaUris.length > 1 ? 'sm:grid-cols-2' : ''}`}>
             {linkedMediaUris.map((uri, idx) => {
-              const mediaUrl = `/api/items/${item.id}/media/${idx}`;
+              const mediaUrl = itemMediaUrl(item.id, idx);
               const filename = uri.split('/').pop() || `Media ${idx + 1}`;
               return isVideoUri(uri) ? (
                 <div key={idx} className="overflow-hidden rounded-xl border border-stone-200 bg-black">
