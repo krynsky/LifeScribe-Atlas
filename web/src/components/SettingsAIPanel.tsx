@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, type EmbeddingStatus, type SavedLLMProvider } from '../api/client';
+import { IS_DEMO_MODE } from '../lib/mediaUrls';
 
 type ProviderPresetMeta = {
   label: string;
@@ -132,7 +133,17 @@ function ProviderStatusPill({ providerId }: { providerId: string }) {
     queryFn: () => api.probeLLMProviderModels(providerId),
     staleTime: 30000,
     retry: false,
+    enabled: !IS_DEMO_MODE,
   });
+
+  if (IS_DEMO_MODE) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
+        <Wifi className="h-3 w-3" />
+        Interactive Demo
+      </span>
+    );
+  }
 
   if (isLoading || isFetching) {
     return (
@@ -407,7 +418,7 @@ export function SettingsAIPanel() {
           )}
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <fieldset disabled={IS_DEMO_MODE} className="mt-4 grid gap-3 sm:grid-cols-3 disabled:opacity-80">
           <div>
             <label className="mb-1 block font-medium text-stone-700">Embedding Engine</label>
             <select
@@ -418,7 +429,7 @@ export function SettingsAIPanel() {
                 if (next === 'fastembed') setEmbModel('BAAI/bge-small-en-v1.5');
                 if (next === 'openai_compatible') setEmbModel('nomic-embed-text');
               }}
-              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
+              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 disabled:bg-stone-100"
             >
               <option value="none">Disabled (FTS5 Lexical Only)</option>
               <option value="fastembed">
@@ -434,7 +445,7 @@ export function SettingsAIPanel() {
               type="text"
               value={embModel}
               onChange={(e) => setEmbModel(e.target.value)}
-              disabled={embProvider === 'none'}
+              disabled={IS_DEMO_MODE || embProvider === 'none'}
               className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono disabled:bg-stone-100"
             />
           </div>
@@ -447,20 +458,20 @@ export function SettingsAIPanel() {
                 value={embBaseUrl}
                 onChange={(e) => setEmbBaseUrl(e.target.value)}
                 placeholder="http://127.0.0.1:11434/v1"
-                className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono"
+                className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono disabled:bg-stone-100"
               />
             </div>
           )}
-        </div>
+        </fieldset>
 
         {embProvider === 'openai_compatible' && (
           <div className="mt-3 flex flex-wrap gap-4">
             <label className="inline-flex items-center gap-1.5">
-              <input type="checkbox" checked={embAllowLan} onChange={(e) => setEmbAllowLan(e.target.checked)} />
+              <input type="checkbox" disabled={IS_DEMO_MODE} checked={embAllowLan} onChange={(e) => setEmbAllowLan(e.target.checked)} />
               Allow LAN server (e.g. Ubuntu GPU box)
             </label>
             <label className="inline-flex items-center gap-1.5">
-              <input type="checkbox" checked={embAllowCloud} onChange={(e) => setEmbAllowCloud(e.target.checked)} />
+              <input type="checkbox" disabled={IS_DEMO_MODE} checked={embAllowCloud} onChange={(e) => setEmbAllowCloud(e.target.checked)} />
               Allow Cloud HTTPS embeddings (opt-in)
             </label>
           </div>
@@ -477,34 +488,36 @@ export function SettingsAIPanel() {
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => saveEmbMutation.mutate()}
-            disabled={saveEmbMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50"
-          >
-            <Save className="h-3.5 w-3.5" /> Save Embedding Config
-          </button>
-          <button
-            type="button"
-            onClick={() => runEmbMutation.mutate(false)}
-            disabled={embProvider === 'none' || runEmbMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-          >
-            <Sparkles className="h-3.5 w-3.5" /> Embed Pending Items
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm('Rebuild all semantic vectors from scratch?')) runEmbMutation.mutate(true);
-            }}
-            disabled={embProvider === 'none' || runEmbMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-600 hover:bg-stone-50 disabled:opacity-40"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Rebuild All
-          </button>
-        </div>
+        {!IS_DEMO_MODE && (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => saveEmbMutation.mutate()}
+              disabled={saveEmbMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50"
+            >
+              <Save className="h-3.5 w-3.5" /> Save Embedding Config
+            </button>
+            <button
+              type="button"
+              onClick={() => runEmbMutation.mutate(false)}
+              disabled={embProvider === 'none' || runEmbMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" /> Embed Pending Items
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('Rebuild all semantic vectors from scratch?')) runEmbMutation.mutate(true);
+              }}
+              disabled={embProvider === 'none' || runEmbMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-600 hover:bg-stone-50 disabled:opacity-40"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Rebuild All
+            </button>
+          </div>
+        )}
       </section>
 
       {/* 2. Saved LLM Providers (Multi-Provider Registry + Live Online/Offline Status) */}
@@ -519,30 +532,32 @@ export function SettingsAIPanel() {
               Connect a local runtime (Unsloth Studio, LM Studio, or Ollama) or an opt-in cloud API. Switch models anytime in Archive Chat.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {savedProviders.length > 0 && !showProviderForm && (
+          {!IS_DEMO_MODE && (
+            <div className="flex flex-wrap items-center gap-2">
+              {savedProviders.length > 0 && !showProviderForm && (
+                <button
+                  type="button"
+                  onClick={() => resetProviderForm('unsloth', true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Provider
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => resetProviderForm('unsloth', true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800"
+                onClick={() => activateMutation.mutate({ id: 'none' })}
+                disabled={!activeProviderId || activateMutation.isPending}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                  !activeProviderId
+                    ? 'border-teal-300 bg-teal-50 text-teal-900'
+                    : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+                }`}
               >
-                <Plus className="h-3.5 w-3.5" /> Add Provider
+                {!activeProviderId && <CheckCircle2 className="h-3.5 w-3.5 text-teal-700" />}
+                Evidence-only (Zero-AI) {!activeProviderId ? '· Active' : ''}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => activateMutation.mutate({ id: 'none' })}
-              disabled={!activeProviderId || activateMutation.isPending}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                !activeProviderId
-                  ? 'border-teal-300 bg-teal-50 text-teal-900'
-                  : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              {!activeProviderId && <CheckCircle2 className="h-3.5 w-3.5 text-teal-700" />}
-              Evidence-only (Zero-AI) {!activeProviderId ? '· Active' : ''}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Saved Provider List */}
@@ -585,38 +600,40 @@ export function SettingsAIPanel() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    {!p.is_active && (
+                  {!IS_DEMO_MODE && (
+                    <div className="flex items-center gap-1.5">
+                      {!p.is_active && (
+                        <button
+                          type="button"
+                          onClick={() => activateMutation.mutate({ id: p.id })}
+                          disabled={activateMutation.isPending}
+                          className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-teal-800"
+                        >
+                          Set Active
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => activateMutation.mutate({ id: p.id })}
-                        disabled={activateMutation.isPending}
-                        className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-teal-800"
+                        onClick={() => startEditProvider(p)}
+                        className="rounded-lg border border-stone-300 bg-white p-1.5 text-stone-600 hover:bg-stone-100"
+                        title="Edit provider"
                       >
-                        Set Active
+                        <Pencil className="h-3.5 w-3.5" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => startEditProvider(p)}
-                      className="rounded-lg border border-stone-300 bg-white p-1.5 text-stone-600 hover:bg-stone-100"
-                      title="Edit provider"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`Delete saved provider "${p.display_name}"?`)) {
-                          deleteProviderMutation.mutate(p.id);
-                        }
-                      }}
-                      className="rounded-lg border border-stone-300 bg-white p-1.5 text-stone-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
-                      title="Delete provider"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Delete saved provider "${p.display_name}"?`)) {
+                            deleteProviderMutation.mutate(p.id);
+                          }
+                        }}
+                        className="rounded-lg border border-stone-300 bg-white p-1.5 text-stone-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                        title="Delete provider"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -635,7 +652,7 @@ export function SettingsAIPanel() {
         )}
 
         {/* Add / Edit Provider Form (always shown when no providers exist, or when adding/editing) */}
-        {(showProviderForm || savedProviders.length === 0) && (
+        {!IS_DEMO_MODE && (showProviderForm || savedProviders.length === 0) && (
           <div className="mt-4 rounded-xl border border-stone-200 bg-stone-50/70 p-4">
             <div className="mb-3 flex items-center justify-between">
               <span className="font-semibold text-stone-800">

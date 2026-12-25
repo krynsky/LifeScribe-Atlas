@@ -36,7 +36,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { api, formatBytes, formatDuration, type ItemSummary, type PersonRecord } from '../api/client';
+import { api, formatBytes, formatDuration, IS_DEMO_MODE, type ItemSummary, type PersonRecord } from '../api/client';
 import { AvailabilityBadge, DomainBadge, ExtractionStatusBadge } from '../components/Badges';
 import { CalendarDatePicker } from '../components/CalendarDatePicker';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
@@ -2134,7 +2134,7 @@ export function ReaderPage() {
                 )}
 
                 {/* Bulk Triage Sticky Bar */}
-                {selectedIds.length > 0 && (
+                {!IS_DEMO_MODE && selectedIds.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-300 bg-teal-50 px-4 py-2.5 text-xs shadow-xs">
                     <span className="font-semibold text-teal-950">{selectedIds.length} selected</span>
                     <select
@@ -2188,18 +2188,20 @@ export function ReaderPage() {
                 {/* Count & Top Pagination */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={toggleSelectAllVisible}
-                      className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-stone-700 hover:bg-stone-50"
-                    >
-                      {feedItems.length > 0 && feedItems.every((it) => selectedIds.includes(it.id)) ? (
-                        <CheckSquare className="h-3.5 w-3.5 text-teal-700" />
-                      ) : (
-                        <Square className="h-3.5 w-3.5 text-stone-400" />
-                      )}
-                      Select page
-                    </button>
+                    {!IS_DEMO_MODE && (
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllVisible}
+                        className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-stone-700 hover:bg-stone-50"
+                      >
+                        {feedItems.length > 0 && feedItems.every((it) => selectedIds.includes(it.id)) ? (
+                          <CheckSquare className="h-3.5 w-3.5 text-teal-700" />
+                        ) : (
+                          <Square className="h-3.5 w-3.5 text-stone-400" />
+                        )}
+                        Select page
+                      </button>
+                    )}
                     <span>
                       {feedLoading
                         ? 'Searching archive…'
@@ -2262,15 +2264,17 @@ export function ReaderPage() {
                             checked ? 'border-teal-500 ring-1 ring-teal-200' : 'border-stone-200'
                           }`}
                         >
-                          <div className="absolute left-2 top-2 z-10">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleSelect(item.id)}
-                              className="h-4 w-4 rounded border-stone-300 bg-white/90 text-teal-700 focus:ring-teal-600"
-                              aria-label={`Select ${item.title}`}
-                            />
-                          </div>
+                          {!IS_DEMO_MODE && (
+                            <div className="absolute left-2 top-2 z-10">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleSelect(item.id)}
+                                className="h-4 w-4 rounded border-stone-300 bg-white/90 text-teal-700 focus:ring-teal-600"
+                                aria-label={`Select ${item.title}`}
+                              />
+                            </div>
+                          )}
                           <button
                             type="button"
                             onClick={() => setInspectId(item.id)}
@@ -2343,13 +2347,15 @@ export function ReaderPage() {
                             checked ? 'bg-teal-50/50' : ''
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleSelect(item.id)}
-                            className="h-3.5 w-3.5 shrink-0 rounded border-stone-300 text-teal-700 focus:ring-teal-600"
-                            aria-label={`Select ${item.title}`}
-                          />
+                          {!IS_DEMO_MODE && (
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleSelect(item.id)}
+                              className="h-3.5 w-3.5 shrink-0 rounded border-stone-300 text-teal-700 focus:ring-teal-600"
+                              aria-label={`Select ${item.title}`}
+                            />
+                          )}
                           <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badge.className}`}>
                             {badge.label}
                           </span>
@@ -2394,13 +2400,15 @@ export function ReaderPage() {
                             checked ? 'border-teal-500 ring-1 ring-teal-200' : 'border-stone-200'
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleSelect(item.id)}
-                            className="mt-1 h-4 w-4 rounded border-stone-300 text-teal-700 focus:ring-teal-600"
-                            aria-label={`Select ${item.title}`}
-                          />
+                          {!IS_DEMO_MODE && (
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleSelect(item.id)}
+                              className="mt-1 h-4 w-4 rounded border-stone-300 text-teal-700 focus:ring-teal-600"
+                              aria-label={`Select ${item.title}`}
+                            />
+                          )}
 
                           {/* Thumbnail or Type Icon */}
                           <button

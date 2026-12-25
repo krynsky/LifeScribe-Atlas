@@ -26,7 +26,9 @@ import {
 } from 'lucide-react';
 import { api, formatBytes, type FolderPreview, type SourceRecord } from '../api/client';
 import { DomainBadge } from '../components/Badges';
+import { DemoReadOnlyBanner } from '../components/DemoReadOnlyBanner';
 import { LocalBrowserModal } from '../components/LocalBrowserModal';
+import { IS_DEMO_MODE } from '../lib/mediaUrls';
 
 const EXTRACTION_STATUS_ORDER = ['ready', 'partial', 'metadata_only', 'unsupported', 'failed'] as const;
 
@@ -154,7 +156,7 @@ export function SourcesPage() {
       setSourceName(data.suggested_name);
       setDefaultDomain(data.default_domain || '');
       const initialMap: Record<string, string> = {};
-      data.subfolders.forEach((sf) => {
+      (data.subfolders || []).forEach((sf) => {
         if (sf.proposed_domain && sf.proposed_domain !== 'Unclassified') {
           initialMap[sf.folder] = sf.proposed_domain;
         }
@@ -245,7 +247,10 @@ export function SourcesPage() {
         </p>
       </div>
 
+      <DemoReadOnlyBanner message="Interactive Web Demo — browse Alicia Smith's configured archive sources, supported data formats, and scan history below. Adding, uploading, editing, or rescanning local folders is disabled." />
+
       {/* Add & Preview Folder or File Card */}
+      {!IS_DEMO_MODE && (
       <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
         <div className="flex items-center gap-2 text-sm font-semibold text-stone-900">
           <FolderPlus className="h-4 w-4 text-teal-700" />
@@ -495,6 +500,7 @@ export function SourcesPage() {
           </div>
         )}
       </section>
+      )}
 
       {/* Collapsible Supported File Types & Data Imports Reference */}
       <section className="rounded-2xl border border-stone-200 bg-white shadow-xs">
@@ -723,21 +729,23 @@ export function SourcesPage() {
                 </span>
               )}
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
-              <Upload className="h-3.5 w-3.5 text-teal-700" />
-              {uploadMutation.isPending ? 'Uploading...' : 'Upload Files (Copy)'}
-              <input
-                type="file"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files.length > 0) {
-                    uploadMutation.mutate(e.target.files);
-                    e.target.value = '';
-                  }
-                }}
-              />
-            </label>
+            {!IS_DEMO_MODE && (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
+                <Upload className="h-3.5 w-3.5 text-teal-700" />
+                {uploadMutation.isPending ? 'Uploading...' : 'Upload Files (Copy)'}
+                <input
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      uploadMutation.mutate(e.target.files);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </label>
+            )}
           </div>
 
           {sources.length === 0 ? (
@@ -754,24 +762,37 @@ export function SourcesPage() {
                       <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
                         {src.mode === 'reference' ? 'Reference-in-Place' : 'Managed Upload'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateSourceMutation.mutate({
-                            id: src.id,
-                            payload: { watch_enabled: !src.watch_enabled },
-                          })
-                        }
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                          src.watch_enabled
-                            ? 'bg-teal-50 text-teal-800 ring-1 ring-teal-200 hover:bg-teal-100'
-                            : 'bg-stone-100 text-stone-500 hover:bg-stone-200'
-                        }`}
-                        title="Toggle automatic live file monitoring for this source"
-                      >
-                        {src.watch_enabled ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                        {src.watch_enabled ? 'Auto-Watch' : 'Manual Scan'}
-                      </button>
+                      {IS_DEMO_MODE ? (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            src.watch_enabled
+                              ? 'bg-teal-50 text-teal-800 ring-1 ring-teal-200'
+                              : 'bg-stone-100 text-stone-500'
+                          }`}
+                        >
+                          {src.watch_enabled ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                          {src.watch_enabled ? 'Auto-Watch' : 'Manual Scan'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSourceMutation.mutate({
+                              id: src.id,
+                              payload: { watch_enabled: !src.watch_enabled },
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                            src.watch_enabled
+                              ? 'bg-teal-50 text-teal-800 ring-1 ring-teal-200 hover:bg-teal-100'
+                              : 'bg-stone-100 text-stone-500 hover:bg-stone-200'
+                          }`}
+                          title="Toggle automatic live file monitoring for this source"
+                        >
+                          {src.watch_enabled ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                          {src.watch_enabled ? 'Auto-Watch' : 'Manual Scan'}
+                        </button>
+                      )}
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                           src.delete_policy === 'auto_delete'
@@ -935,54 +956,58 @@ export function SourcesPage() {
                       <FolderSearch className="h-3.5 w-3.5" />
                       View in Reader
                     </Link>
-                    <button
-                      type="button"
-                      disabled={deleteMutation.isPending && deleteMutation.variables === src.id}
-                      onClick={() => {
-                        setEditingSource(src);
-                        setEditMap({ ...src.folder_domain_map });
-                        setEditDefaultDomain(src.default_domain || '');
-                        setEditWatchEnabled(src.watch_enabled);
-                        setEditDeletePolicy(src.delete_policy || 'auto_delete');
-                        setEditTagImportPolicy(src.tag_import_policy || 'auto_clean');
-                      }}
-                      className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => scanMutation.mutate(src.id)}
-                      disabled={scanMutation.isPending || (deleteMutation.isPending && deleteMutation.variables === src.id)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-50"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      Re-scan
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deleteMutation.isPending}
-                      onClick={() => {
-                        if (window.confirm(`Remove "${src.name}" from the LifeScribe index? Original files on disk are NOT deleted.`)) {
-                          deleteMutation.mutate(src.id);
-                        }
-                      }}
-                      className={
-                        deleteMutation.isPending && deleteMutation.variables === src.id
-                          ? 'inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700'
-                          : 'rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40'
-                      }
-                      title="Remove from index (never deletes original files)"
-                    >
-                      {deleteMutation.isPending && deleteMutation.variables === src.id ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Removing…
-                        </>
-                      ) : (
-                        <Trash2 className="h-4 w-4" />
-                      )}
-                    </button>
+                    {!IS_DEMO_MODE && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={deleteMutation.isPending && deleteMutation.variables === src.id}
+                          onClick={() => {
+                            setEditingSource(src);
+                            setEditMap({ ...src.folder_domain_map });
+                            setEditDefaultDomain(src.default_domain || '');
+                            setEditWatchEnabled(src.watch_enabled);
+                            setEditDeletePolicy(src.delete_policy || 'auto_delete');
+                            setEditTagImportPolicy(src.tag_import_policy || 'auto_clean');
+                          }}
+                          className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => scanMutation.mutate(src.id)}
+                          disabled={scanMutation.isPending || (deleteMutation.isPending && deleteMutation.variables === src.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Re-scan
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deleteMutation.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Remove "${src.name}" from the LifeScribe index? Original files on disk are NOT deleted.`)) {
+                              deleteMutation.mutate(src.id);
+                            }
+                          }}
+                          className={
+                            deleteMutation.isPending && deleteMutation.variables === src.id
+                              ? 'inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700'
+                              : 'rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40'
+                          }
+                          title="Remove from index (never deletes original files)"
+                        >
+                          {deleteMutation.isPending && deleteMutation.variables === src.id ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Removing…
+                            </>
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -1142,7 +1167,7 @@ export function SourcesPage() {
                         )}
                         <span className="truncate">{String(p.source_name || job.job_type)}</span>
                       </div>
-                      {isActive ? (
+                      {isActive && !IS_DEMO_MODE ? (
                         <button
                           type="button"
                           onClick={() => cancelJobMutation.mutate(job.id)}
@@ -1190,17 +1215,19 @@ export function SourcesPage() {
           </div>
         </section>
       </div>
-      <LocalBrowserModal
-        open={browserOpen}
-        initialPath={rootPath.trim()}
-        foldersOnly={false}
-        title="Browse Local Folder or File"
-        onSelect={(picked) => {
-          setRootPath(picked);
-          previewMutation.mutate(picked);
-        }}
-        onClose={() => setBrowserOpen(false)}
-      />
+      {!IS_DEMO_MODE && (
+        <LocalBrowserModal
+          open={browserOpen}
+          initialPath={rootPath.trim()}
+          foldersOnly={false}
+          title="Browse Local Folder or File"
+          onSelect={(picked) => {
+            setRootPath(picked);
+            previewMutation.mutate(picked);
+          }}
+          onClose={() => setBrowserOpen(false)}
+        />
+      )}
     </div>
   );
 }

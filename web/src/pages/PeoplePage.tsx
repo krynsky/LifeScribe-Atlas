@@ -24,8 +24,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { api, buildExplorerUrl, type CanonicalPersonSummary } from '../api/client';
+import { api, buildExplorerUrl, IS_DEMO_MODE, type CanonicalPersonSummary } from '../api/client';
 import { DomainBadge } from '../components/Badges';
+import { DemoReadOnlyBanner } from '../components/DemoReadOnlyBanner';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { PeopleDuplicatesTab } from '../components/PeopleDuplicatesTab';
 import { formatContentType } from '../lib/labels';
@@ -349,30 +350,34 @@ export function PeoplePage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => syncMutation.mutate()}
-            disabled={syncMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
-            title="Scan existing extracted person tags and link any newly matched aliases"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
-            Sync from Archive
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAddForm(!showAddForm)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            Add Person
-          </button>
-        </div>
+        {!IS_DEMO_MODE && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => syncMutation.mutate()}
+              disabled={syncMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+              title="Scan existing extracted person tags and link any newly matched aliases"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
+              Sync from Archive
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddForm(!showAddForm)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Add Person
+            </button>
+          </div>
+        )}
       </div>
 
+      <DemoReadOnlyBanner section="People directory & aliases" />
+
       {/* Add Person inline form */}
-      {showAddForm && (
+      {!IS_DEMO_MODE && showAddForm && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -502,7 +507,7 @@ export function PeoplePage() {
       {tab !== 'duplicates' && (
         <div className="space-y-4">
           {/* Bulk Action Bar (Confirm / Move to Tag / Ignore 1+ or Merge 2+) */}
-          {(tab === 'active' || tab === 'unreviewed') && checkedIds.length >= 1 && (
+          {!IS_DEMO_MODE && (tab === 'active' || tab === 'unreviewed') && checkedIds.length >= 1 && (
             <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-teal-300 bg-teal-50 px-4 py-2.5 text-xs shadow-xs">
               <span className="font-semibold text-teal-950">{checkedIds.length} selected</span>
               {tab === 'unreviewed' && (
@@ -687,7 +692,7 @@ export function PeoplePage() {
                             isSelected ? 'bg-teal-50/80' : 'hover:bg-stone-50'
                           }`}
                         >
-                          {(tab === 'active' || tab === 'unreviewed') && (
+                          {!IS_DEMO_MODE && (tab === 'active' || tab === 'unreviewed') && (
                             <input
                               type="checkbox"
                               checked={isChecked}
@@ -737,7 +742,7 @@ export function PeoplePage() {
                               )}
                             </div>
                           </div>
-                          {tab === 'ignored' && (
+                          {!IS_DEMO_MODE && tab === 'ignored' && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -865,7 +870,7 @@ export function PeoplePage() {
                           Family
                         </button>
                       )}
-                      {!detail.is_primary_user && detail.status === 'unreviewed' && (
+                      {!IS_DEMO_MODE && !detail.is_primary_user && detail.status === 'unreviewed' && (
                         <button
                           type="button"
                           onClick={() =>
@@ -880,7 +885,7 @@ export function PeoplePage() {
                           <Check className="h-3.5 w-3.5" /> Confirm Person
                         </button>
                       )}
-                      {!detail.is_primary_user && detail.status !== 'ignored' && (
+                      {!IS_DEMO_MODE && !detail.is_primary_user && detail.status !== 'ignored' && (
                         <>
                           <button
                             type="button"
@@ -913,7 +918,7 @@ export function PeoplePage() {
                           </button>
                         </>
                       )}
-                      {!detail.is_primary_user && (
+                      {!IS_DEMO_MODE && !detail.is_primary_user && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1064,21 +1069,21 @@ export function PeoplePage() {
                   )}
 
                   {/* Edit Person Details */}
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <fieldset disabled={IS_DEMO_MODE} className="grid gap-3 sm:grid-cols-3 disabled:opacity-90">
                     <div>
                       <label className="block text-[11px] font-medium text-stone-600">Canonical Name</label>
                       <input
                         type="text"
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+                        className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50"
                       />
                     </div>
                     <div>
                       <label className="block text-[11px] font-medium text-stone-600">Relationship</label>
                       <select
                         value={editRel}
-                        disabled={detail.is_primary_user}
+                        disabled={detail.is_primary_user || IS_DEMO_MODE}
                         onChange={(e) => setEditRel(e.target.value)}
                         className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs disabled:opacity-60"
                       >
@@ -1099,7 +1104,7 @@ export function PeoplePage() {
                         type="date"
                         value={editBirth}
                         onChange={(e) => setEditBirth(e.target.value)}
-                        className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
+                        className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:bg-stone-50"
                       />
                     </div>
                     <div className="sm:col-span-3">
@@ -1108,30 +1113,32 @@ export function PeoplePage() {
                         value={editNotes}
                         onChange={(e) => setEditNotes(e.target.value)}
                         rows={2}
-                        placeholder="Optional notes about this person..."
-                        className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 p-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+                        placeholder={IS_DEMO_MODE ? 'No notes recorded.' : 'Optional notes about this person...'}
+                        className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 p-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50"
                       />
                     </div>
-                    <div className="flex justify-end sm:col-span-3">
-                      <button
-                        type="button"
-                        disabled={!editName.trim() || updateMutation.isPending}
-                        onClick={() =>
-                          updateMutation.mutate({
-                            personId: detail.id,
-                            display_name: editName.trim(),
-                            relationship: editRel,
-                            birth_date: editBirth || null,
-                            notes: editNotes,
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-                      >
-                        <Save className="h-3.5 w-3.5" />
-                        Save Details
-                      </button>
-                    </div>
-                  </div>
+                    {!IS_DEMO_MODE && (
+                      <div className="flex justify-end sm:col-span-3">
+                        <button
+                          type="button"
+                          disabled={!editName.trim() || updateMutation.isPending}
+                          onClick={() =>
+                            updateMutation.mutate({
+                              personId: detail.id,
+                              display_name: editName.trim(),
+                              relationship: editRel,
+                              birth_date: editBirth || null,
+                              notes: editNotes,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          Save Details
+                        </button>
+                      </div>
+                    )}
+                  </fieldset>
 
                   {/* Remembered Aliases & Identifiers */}
                   <div className="border-t border-stone-100 pt-4">
@@ -1143,40 +1150,42 @@ export function PeoplePage() {
                       Any file, photo face, email, or chat log containing these identifiers automatically resolves to {detail.display_name}.
                     </p>
 
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      <select
-                        value={newIdType}
-                        onChange={(e) => setNewIdType(e.target.value)}
-                        className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      >
-                        {IDENTITY_TYPES.map((t) => (
-                          <option key={t.value} value={t.value}>
-                            {t.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        value={newIdValue}
-                        onChange={(e) => setNewIdValue(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && newIdValue.trim()) {
-                            e.preventDefault();
-                            addIdentityMutation.mutate();
-                          }
-                        }}
-                        placeholder="Add alias, email, ICQ #, or handle..."
-                        className="min-w-[180px] flex-1 rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={!newIdValue.trim() || addIdentityMutation.isPending}
-                        onClick={() => addIdentityMutation.mutate()}
-                        className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-40"
-                      >
-                        <Plus className="h-3.5 w-3.5" /> Add
-                      </button>
-                    </div>
+                    {!IS_DEMO_MODE && (
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        <select
+                          value={newIdType}
+                          onChange={(e) => setNewIdType(e.target.value)}
+                          className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          {IDENTITY_TYPES.map((t) => (
+                            <option key={t.value} value={t.value}>
+                              {t.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={newIdValue}
+                          onChange={(e) => setNewIdValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && newIdValue.trim()) {
+                              e.preventDefault();
+                              addIdentityMutation.mutate();
+                            }
+                          }}
+                          placeholder="Add alias, email, ICQ #, or handle..."
+                          className="min-w-[180px] flex-1 rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={!newIdValue.trim() || addIdentityMutation.isPending}
+                          onClick={() => addIdentityMutation.mutate()}
+                          className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-40"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add
+                        </button>
+                      </div>
+                    )}
 
                     <div className="mt-2.5 divide-y divide-stone-100 rounded-xl border border-stone-200">
                       {detail.identities.map((ident) => (
@@ -1197,37 +1206,39 @@ export function PeoplePage() {
                               ({(ident.item_count || 0).toLocaleString()} items)
                             </span>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1">
-                            {detail.identities.length > 1 && (
+                          {!IS_DEMO_MODE && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              {detail.identities.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      window.confirm(
+                                        `Split "${ident.value}" out into its own separate person record?`,
+                                      )
+                                    ) {
+                                      splitIdentityMutation.mutate({
+                                        identityId: ident.id,
+                                        label: ident.value,
+                                      });
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2 py-0.5 text-[11px] text-stone-600 hover:bg-stone-100"
+                                  title="Split this alias back into a separate person"
+                                >
+                                  <Split className="h-3 w-3" /> Split
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      `Split "${ident.value}" out into its own separate person record?`,
-                                    )
-                                  ) {
-                                    splitIdentityMutation.mutate({
-                                      identityId: ident.id,
-                                      label: ident.value,
-                                    });
-                                  }
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2 py-0.5 text-[11px] text-stone-600 hover:bg-stone-100"
-                                title="Split this alias back into a separate person"
+                                onClick={() => removeIdentityMutation.mutate(ident.id)}
+                                className="rounded p-1 text-stone-400 hover:text-rose-600"
+                                title="Remove alias rule"
                               >
-                                <Split className="h-3 w-3" /> Split
+                                <Trash2 className="h-3.5 w-3.5" />
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => removeIdentityMutation.mutate(ident.id)}
-                              className="rounded p-1 text-stone-400 hover:text-rose-600"
-                              title="Remove alias rule"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

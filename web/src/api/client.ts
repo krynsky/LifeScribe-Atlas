@@ -1,4 +1,5 @@
 import { IS_DEMO_MODE } from '../lib/mediaUrls';
+export { IS_DEMO_MODE };
 
 export interface StorageInfo {
   data_dir: string;

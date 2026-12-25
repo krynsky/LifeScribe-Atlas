@@ -15,6 +15,7 @@ import {
 import {
   api,
   buildExplorerUrl,
+  IS_DEMO_MODE,
   type CanonicalPersonDetail,
   type PersonDuplicateSuggestion,
 } from '../api/client';
@@ -173,7 +174,7 @@ export function PeopleDuplicatesTab({ duplicates, isLoading, onNotice }: Props) 
             >
               <ExternalLink className="h-3 w-3" />
             </button>
-            {!person.is_primary_user && (
+            {!IS_DEMO_MODE && !person.is_primary_user && (
               <button
                 type="button"
                 disabled={ignoreMutation.isPending}
@@ -325,6 +326,7 @@ export function PeopleDuplicatesTab({ duplicates, isLoading, onNotice }: Props) 
                   </div>
 
                   {/* Action Buttons */}
+                  {!IS_DEMO_MODE && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
@@ -403,9 +405,10 @@ export function PeopleDuplicatesTab({ duplicates, isLoading, onNotice }: Props) 
                       </button>
                     )}
                   </div>
+                  )}
 
                   {/* Inline "Merge into new or existing person" form */}
-                  {isCustomOpen && (
+                  {!IS_DEMO_MODE && isCustomOpen && (
                     <div className="space-y-2 rounded-xl border border-teal-200 bg-white p-3">
                       <div className="flex items-center justify-between">
                         <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-[11px] font-medium">

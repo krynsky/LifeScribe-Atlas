@@ -23,7 +23,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { api, formatBytes, formatDuration } from '../api/client';
+import { api, formatBytes, formatDuration, IS_DEMO_MODE } from '../api/client';
 import { AvailabilityBadge, DomainBadge, ExtractionStatusBadge } from './Badges';
 import { computeAgeAtDate, formatContentType, formatSourcePlatform } from '../lib/labels';
 import { itemAudioUrl, itemOriginalUrl, itemThumbnailUrl } from '../lib/mediaUrls';
@@ -340,7 +340,8 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
                     File & Provenance
                   </span>
                   <div className="flex items-center gap-1.5">
-                    {!item.parent_item_id &&
+                    {!IS_DEMO_MODE &&
+                      !item.parent_item_id &&
                       item.availability === 'available' &&
                       (item.content_type === 'audio' || item.content_type === 'video') &&
                       item.chunks.length === 0 && (
@@ -357,7 +358,8 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
                           Transcribe
                         </button>
                       )}
-                    {!item.parent_item_id &&
+                    {!IS_DEMO_MODE &&
+                      !item.parent_item_id &&
                       item.availability === 'available' &&
                       ((item.extension.toLowerCase() === '.pdf' &&
                         (item.word_count === 0 || (item.warning || '').toLowerCase().includes('ocr'))) ||
@@ -379,7 +381,7 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
                           Run OCR
                         </button>
                       )}
-                    {!item.parent_item_id && (
+                    {!IS_DEMO_MODE && !item.parent_item_id && (
                       <button
                         type="button"
                         onClick={() => {
@@ -394,16 +396,18 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
                         {rescanOneMutation.isPending ? 'Scanning...' : 'Re-scan File'}
                       </button>
                     )}
-                    {!item.parent_item_id && item.availability === 'available' && (
+                    {!item.parent_item_id && item.availability === 'available' && (!IS_DEMO_MODE || isPhoto) && (
                       <a
                         href={itemOriginalUrl(item.id)}
+                        target={IS_DEMO_MODE ? '_blank' : undefined}
+                        rel={IS_DEMO_MODE ? 'noreferrer' : undefined}
                         className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-100"
                       >
                         <Download className="h-3 w-3" />
                         Download Original
                       </a>
                     )}
-                    {!item.parent_item_id && (
+                    {!IS_DEMO_MODE && !item.parent_item_id && (
                       <button
                         type="button"
                         onClick={() => {
@@ -491,16 +495,20 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
                       {(item.track_points_total ?? 0) > 0 && ` · ${item.track_points_total!.toLocaleString()} track pts`})
                     </span>
                     {item.locations.length > 0 && (
-                      <a
-                        href={
-                          item.locations[0].date_day
-                            ? `/map?date=${encodeURIComponent(item.locations[0].date_day)}`
-                            : '/map'
-                        }
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          navigate(
+                            item.locations[0].date_day
+                              ? `/map?date=${encodeURIComponent(item.locations[0].date_day)}`
+                              : '/map',
+                          );
+                        }}
                         className="text-[11px] font-medium text-teal-700 hover:underline"
                       >
                         Map →
-                      </a>
+                      </button>
                     )}
                   </div>
                   {item.locations.length === 0 ? (
@@ -573,141 +581,160 @@ export function ItemInspectorDrawer({ itemId, canonicalDomains, showOpenInReader
                     <Lock className="h-3.5 w-3.5 text-teal-700" />
                     Manual Annotations (Protected on Re-scan)
                   </span>
-                  {savedNotice && (
+                  {IS_DEMO_MODE ? (
+                    <span className="rounded-full bg-stone-200/70 px-2 py-0.5 text-[10px] font-medium text-stone-600">
+                      Read-only in demo
+                    </span>
+                  ) : savedNotice ? (
                     <span className="inline-flex items-center gap-1 text-emerald-700">
                       <Check className="h-3.5 w-3.5" /> Saved
                     </span>
-                  )}
+                  ) : null}
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-stone-700">Life Domain (Locked)</label>
-                    <select
-                      value={domain}
-                      onChange={(e) => setDomain(e.target.value)}
-                      className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
-                    >
-                      {[...canonicalDomains]
-                        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-                        .map((d) => (
-                          <option key={d} value={d}>{d}</option>
+                <fieldset disabled={IS_DEMO_MODE} className="space-y-3 disabled:opacity-90">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-stone-700">Life Domain (Locked)</label>
+                      <select
+                        value={domain}
+                        onChange={(e) => setDomain(e.target.value)}
+                        className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50"
+                      >
+                        {[...canonicalDomains]
+                          .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+                          .map((d) => (
+                            <option key={d} value={d}>{d}</option>
+                          ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-stone-700">Privacy Label</label>
+                      <select
+                        value={privacy}
+                        onChange={(e) => setPrivacy(e.target.value)}
+                        className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50"
+                      >
+                        {PRIVACY_LABELS.map((p) => (
+                          <option key={p} value={p}>{p}</option>
                         ))}
-                    </select>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-stone-700">Manual Event Date</label>
+                      <input
+                        type="text"
+                        value={manualDate}
+                        onChange={(e) => setManualDate(e.target.value)}
+                        placeholder={IS_DEMO_MODE ? 'None' : 'YYYY-MM-DD'}
+                        className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-teal-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50"
+                      />
+                    </div>
                   </div>
+
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-stone-700">Privacy Label</label>
-                    <select
-                      value={privacy}
-                      onChange={(e) => setPrivacy(e.target.value)}
-                      className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
-                    >
-                      {PRIVACY_LABELS.map((p) => (
-                        <option key={p} value={p}>{p}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-stone-700">Manual Event Date</label>
-                    <input
-                      type="text"
-                      value={manualDate}
-                      onChange={(e) => setManualDate(e.target.value)}
-                      placeholder="YYYY-MM-DD"
-                      className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-teal-600 focus:outline-none"
+                    <label className="mb-1 block text-[11px] font-medium text-stone-700">Notes</label>
+                    <textarea
+                      rows={3}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder={
+                        IS_DEMO_MODE
+                          ? 'No manual notes on this item.'
+                          : 'Add context, provenance notes, or memory details (searchable via FTS5)...'
+                      }
+                      className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs focus:border-teal-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50"
                     />
                   </div>
-                </div>
 
-                <div className="mt-3">
-                  <label className="mb-1 block text-[11px] font-medium text-stone-700">Notes</label>
-                  <textarea
-                    rows={3}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Add context, provenance notes, or memory details (searchable via FTS5)..."
-                    className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
-
-                <div className="mt-3">
-                  <label className="mb-1 block text-[11px] font-medium text-stone-700">Manual Tags (Verified)</label>
-                  <div className="mb-2 flex flex-wrap gap-1.5">
-                    {manualTags.map((t, i) => (
-                      <span
-                        key={`${t.tag_type}-${t.value}-${i}`}
-                        className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] text-indigo-900"
-                      >
-                        <span className="text-[10px] opacity-70">{t.tag_type}:</span>
-                        {t.value}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-stone-700">Manual Tags (Verified)</label>
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {manualTags.map((t, i) => (
+                        <span
+                          key={`${t.tag_type}-${t.value}-${i}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] text-indigo-900"
+                        >
+                          <span className="text-[10px] opacity-70">{t.tag_type}:</span>
+                          {t.value}
+                          {!IS_DEMO_MODE && (
+                            <button
+                              type="button"
+                              onClick={() => setManualTags(manualTags.filter((_, idx) => idx !== i))}
+                              className="ml-0.5 text-indigo-500 hover:text-indigo-900"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                      {IS_DEMO_MODE && manualTags.length === 0 && (
+                        <span className="text-[11px] text-stone-400">No manual tags on this item.</span>
+                      )}
+                    </div>
+                    {!IS_DEMO_MODE && (
+                      <div className="flex gap-2">
+                        <select
+                          value={newTagType}
+                          onChange={(e) => setNewTagType(e.target.value)}
+                          className="rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs"
+                        >
+                          <option value="keyword">keyword</option>
+                          <option value="person">person</option>
+                          <option value="place">place</option>
+                          <option value="topic">topic</option>
+                        </select>
+                        <input
+                          type="text"
+                          list="lifescribe-tag-suggestions"
+                          value={newTagValue}
+                          onChange={(e) => setNewTagValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddManualTag();
+                            }
+                          }}
+                          placeholder="Add manual person, place, or keyword..."
+                          className="flex-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
+                        />
+                        <datalist id="lifescribe-tag-suggestions">
+                          {suggestedTags.map((v) => (
+                            <option key={v} value={v} />
+                          ))}
+                        </datalist>
                         <button
                           type="button"
-                          onClick={() => setManualTags(manualTags.filter((_, idx) => idx !== i))}
-                          className="ml-0.5 text-indigo-500 hover:text-indigo-900"
+                          onClick={handleAddManualTag}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
                         >
-                          <X className="h-3 w-3" />
+                          <Plus className="h-3.5 w-3.5" /> Add
                         </button>
-                      </span>
-                    ))}
+                      </div>
+                    )}
                   </div>
-                  <div className="flex gap-2">
-                    <select
-                      value={newTagType}
-                      onChange={(e) => setNewTagType(e.target.value)}
-                      className="rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs"
-                    >
-                      <option value="keyword">keyword</option>
-                      <option value="person">person</option>
-                      <option value="place">place</option>
-                      <option value="topic">topic</option>
-                    </select>
-                    <input
-                      type="text"
-                      list="lifescribe-tag-suggestions"
-                      value={newTagValue}
-                      onChange={(e) => setNewTagValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleAddManualTag();
-                        }
-                      }}
-                      placeholder="Add manual person, place, or keyword..."
-                      className="flex-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
-                    />
-                    <datalist id="lifescribe-tag-suggestions">
-                      {suggestedTags.map((v) => (
-                        <option key={v} value={v} />
-                      ))}
-                    </datalist>
+                </fieldset>
+
+                {!IS_DEMO_MODE && (
+                  <div className="mt-4 flex items-center justify-between">
+                    {saveMutation.isError ? (
+                      <span className="text-rose-700">{(saveMutation.error as Error).message}</span>
+                    ) : (
+                      <span className="text-[11px] text-stone-500">
+                        Saving locks your domain choice against automatic rule overwrites.
+                      </span>
+                    )}
                     <button
                       type="button"
-                      onClick={handleAddManualTag}
-                      className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                      onClick={() => saveMutation.mutate()}
+                      disabled={saveMutation.isPending}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-50"
                     >
-                      <Plus className="h-3.5 w-3.5" /> Add
+                      <Save className="h-3.5 w-3.5" />
+                      {saveMutation.isPending ? 'Saving...' : 'Save Annotations'}
                     </button>
                   </div>
-                </div>
-
-                <div className="mt-4 flex items-center justify-between">
-                  {saveMutation.isError ? (
-                    <span className="text-rose-700">{(saveMutation.error as Error).message}</span>
-                  ) : (
-                    <span className="text-[11px] text-stone-500">
-                      Saving locks your domain choice against automatic rule overwrites.
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => saveMutation.mutate()}
-                    disabled={saveMutation.isPending}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-50"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {saveMutation.isPending ? 'Saving...' : 'Save Annotations'}
-                  </button>
-                </div>
+                )}
               </section>
 
               {/* Extracted Child Records (e.g. WordPress posts) */}

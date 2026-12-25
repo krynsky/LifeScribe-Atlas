@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, type LifeDomainNode } from '../api/client';
+import { IS_DEMO_MODE } from '../lib/mediaUrls';
 
 export function SettingsDomainsPanel() {
   const qc = useQueryClient();
@@ -101,41 +102,45 @@ export function SettingsDomainsPanel() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => adoptPillarsMutation.mutate()}
-          disabled={adoptPillarsMutation.isPending}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-50"
-          title="Adds any missing Life Pillars preset domains without removing your existing domains"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          Add Life Pillars Preset
-        </button>
+        {!IS_DEMO_MODE && (
+          <button
+            type="button"
+            onClick={() => adoptPillarsMutation.mutate()}
+            disabled={adoptPillarsMutation.isPending}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-50"
+            title="Adds any missing Life Pillars preset domains without removing your existing domains"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Add Life Pillars Preset
+          </button>
+        )}
       </div>
 
       {/* Add new Life Domain */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (newName.trim()) createMutation.mutate();
-        }}
-        className="mt-4 flex flex-wrap gap-2"
-      >
-        <input
-          type="text"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          placeholder="Add a Life Domain (e.g. Home, Legal, Education)..."
-          className="min-w-[240px] flex-1 rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={!newName.trim() || createMutation.isPending}
-          className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+      {!IS_DEMO_MODE && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (newName.trim()) createMutation.mutate();
+          }}
+          className="mt-4 flex flex-wrap gap-2"
         >
-          <Plus className="h-3.5 w-3.5" /> Add Domain
-        </button>
-      </form>
+          <input
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Add a Life Domain (e.g. Home, Legal, Education)..."
+            className="min-w-[240px] flex-1 rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!newName.trim() || createMutation.isPending}
+            className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add Domain
+          </button>
+        </form>
+      )}
 
       {notice && (
         <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
@@ -247,7 +252,7 @@ export function SettingsDomainsPanel() {
                       </span>
                     </div>
 
-                    {!node.is_system && (
+                    {!node.is_system && !IS_DEMO_MODE && (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"

@@ -346,8 +346,26 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
   // --- Auth & System ---
   if (pathname === '/api/auth/status') return bundle.auth_status as T;
   if (pathname === '/api/system/status') return bundle.system_status as T;
+  if (pathname === '/api/system/fs') {
+    return {
+      current_path: '',
+      parent_path: null,
+      breadcrumbs: [],
+      shortcuts: [],
+      drives: [],
+      folders: [],
+      files: [],
+      warning: 'Local folder browsing is disabled in the public web demo.',
+    } as T;
+  }
+  if (pathname === '/api/system/browse') {
+    return { path: null, cancelled: true } as T;
+  }
   if (pathname === '/api/docs/user-guide') return bundle.user_guide as T;
   if (pathname === '/api/storage') return bundle.storage as T;
+  if (pathname === '/api/storage/demo-status') {
+    return { is_demo_active: true, demo_mode: true } as T;
+  }
   if (pathname === '/api/profile') {
     if (method === 'PUT' && init?.body) {
       const patch = JSON.parse(String(init.body));
@@ -362,6 +380,15 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
 
   // --- Sources & Jobs ---
   if (pathname === '/api/sources') return bundle.sources as T;
+  if (pathname === '/api/sources/preview') {
+    return {
+      root_path: '',
+      total_files: 0,
+      total_size: 0,
+      subfolders: [],
+      extensions: [],
+    } as T;
+  }
   if (pathname === '/api/sources/watcher-status') return bundle.watcher_status as T;
   if (pathname === '/api/jobs') return bundle.jobs as T;
 
@@ -574,7 +601,87 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
     const scope = params.get('scope') || 'all';
     return (bundle.finance_spending_by_scope?.[scope] || bundle.finance_spending_by_scope?.all) as T;
   }
-  if (pathname === '/api/finance/investing') return bundle.finance_investing as T;
+  if (pathname === '/api/finance/investing') {
+    const base = bundle.finance_investing;
+    const q = (params.get('q') || '').trim().toLowerCase();
+    const kind = params.get('kind') || 'all';
+    const account = params.get('account') || '';
+    const year = params.get('year') ? Number(params.get('year')) : null;
+
+    if (!q && (!kind || kind === 'all') && !account && year === null) {
+      return base as T;
+    }
+
+    const filteredSecurities = (base.securities || [])
+      .map((sec: any) => {
+        if (kind && kind !== 'all' && sec.kind !== kind) return null;
+        if (q) {
+          const blob = `${sec.symbol || ''} ${sec.name || ''}`.toLowerCase();
+          if (!blob.includes(q)) return null;
+        }
+        let trades = [...(sec.trades || [])];
+        if (account) trades = trades.filter((tr: any) => tr.account === account);
+        if (year !== null) trades = trades.filter((tr: any) => String(tr.date || '').startsWith(String(year)));
+        if (trades.length === 0) return null;
+
+        let buy_count = 0;
+        let buy_total = 0;
+        let sell_count = 0;
+        let sell_total = 0;
+        let div_count = 0;
+        let div_total = 0;
+        for (const tr of trades) {
+          const act = String(tr.action || '').toLowerCase();
+          const amt = Math.abs(Number(tr.amount || 0));
+          if (act.includes('buy') || act.includes('reinvest')) {
+            buy_count += 1;
+            buy_total += amt;
+          } else if (act.includes('sell')) {
+            sell_count += 1;
+            sell_total += amt;
+          } else if (act.includes('div') || act.includes('interest')) {
+            div_count += 1;
+            div_total += amt;
+          }
+        }
+        const dates = trades.map((tr: any) => String(tr.date || '')).filter(Boolean).sort();
+        return {
+          ...sec,
+          trades,
+          trade_count: trades.length,
+          buy_count,
+          buy_total: Math.round(buy_total * 100) / 100,
+          sell_count,
+          sell_total: Math.round(sell_total * 100) / 100,
+          div_count,
+          div_total: Math.round(div_total * 100) / 100,
+          first_date: dates[0] || sec.first_date,
+          last_date: dates[dates.length - 1] || sec.last_date,
+        };
+      })
+      .filter(Boolean);
+
+    const dividendsYearly =
+      year !== null
+        ? (base.dividends_yearly || []).filter((d: any) => Number(d.year) === year)
+        : base.dividends_yearly || [];
+    const activityYearly =
+      year !== null
+        ? (base.activity_yearly || []).filter((d: any) => Number(d.year) === year)
+        : base.activity_yearly || [];
+
+    return {
+      ...base,
+      securities: filteredSecurities,
+      total_securities: filteredSecurities.length,
+      company_count: filteredSecurities.filter((s: any) => s.kind === 'company').length,
+      etf_count: filteredSecurities.filter((s: any) => s.kind === 'etf').length,
+      total_dividends:
+        Math.round(filteredSecurities.reduce((sum: number, s: any) => sum + Number(s.div_total || 0), 0) * 100) / 100,
+      dividends_yearly: dividendsYearly,
+      activity_yearly: activityYearly,
+    } as T;
+  }
   if (pathname === '/api/finance/ledger') {
     const ledger = await loadFinanceLedger();
     const scope = params.get('scope') || 'all';
@@ -583,6 +690,8 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
     const acctName = params.get('account_name');
     const cat = params.get('category');
     const year = params.get('year') ? Number(params.get('year')) : null;
+    const dateFrom = params.get('date_from');
+    const dateTo = params.get('date_to');
     const q = (params.get('q') || '').trim().toLowerCase();
     const hideTransfers = params.get('hide_transfers') !== 'false';
     const sort = params.get('sort') || 'date_desc';
@@ -594,11 +703,13 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
       if (scope !== 'all' && scope !== 'personal' && r.business_entity !== scope) return false;
       if (hideTransfers && r.is_transfer) return false;
       if (flow === 'income' && r.amount <= 0) return false;
-      if (flow === 'expense' && r.amount >= 0) return false;
-      if (acctType && r.account_type !== acctType) return false;
+      if ((flow === 'expense' || flow === 'spending') && r.amount >= 0) return false;
+      if (acctType && acctType !== 'all' && r.account_type !== acctType) return false;
       if (acctName && r.account_name !== acctName) return false;
       if (cat && r.top_category !== cat && r.category !== cat) return false;
       if (year !== null && r.tx_year !== year) return false;
+      if (dateFrom && String(r.tx_date || '') < dateFrom.slice(0, 10)) return false;
+      if (dateTo && String(r.tx_date || '') > dateTo.slice(0, 10)) return false;
       if (q) {
         const blob = `${r.payee || ''} ${r.category || ''} ${r.memo || ''} ${r.account_name || ''}`.toLowerCase();
         if (!blob.includes(q)) return false;
@@ -669,6 +780,14 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
 
   // --- Rules, Settings, AI & Chat ---
   if (pathname === '/api/rules') return bundle.rules as T;
+  if (pathname === '/api/rules/preview' || (pathname.startsWith('/api/rules/') && pathname.endsWith('/preview'))) {
+    return {
+      match_count: 0,
+      would_update: 0,
+      skipped_manual_domain: 0,
+      sample_items: [],
+    } as T;
+  }
   if (pathname === '/api/ai-triage/suggestions') {
     const st = params.get('status') || 'pending';
     const list = (bundle.ai_suggestions || []).filter((s: any) => st === 'all' || s.status === st);
@@ -679,6 +798,9 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
   if (pathname === '/api/embeddings/status') return bundle.embeddings_status as T;
   if (pathname === '/api/llm/config') return bundle.llm_config as T;
   if (pathname === '/api/llm/providers') return bundle.llm_providers as T;
+  if (pathname.startsWith('/api/llm/providers/') && pathname.endsWith('/models')) {
+    return { ok: true, models: ['qwen2.5:14b (Interactive Demo)'] } as T;
+  }
   if (pathname === '/api/mcp/info') return bundle.mcp_info as T;
   if (pathname === '/api/enrichment/status') return bundle.enrichment_status as T;
 

@@ -18,6 +18,7 @@ import {
   type ProfileIdentity,
   type ProfileLifeChapter,
 } from '../api/client';
+import { IS_DEMO_MODE } from '../lib/mediaUrls';
 
 const IDENTITY_TYPE_OPTIONS: { value: string; label: string; placeholder: string }[] = [
   { value: 'email', label: 'Email Address', placeholder: 'e.g. name@example.com' },
@@ -186,15 +187,17 @@ export function SettingsProfilePanel() {
               Identify the primary person this archive belongs to. Unlocks age-at-event badges, self-recognition in messages and photos, and grounded AI context.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => saveMutation.mutate()}
-            disabled={!displayName.trim() || saveMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {saveMutation.isPending ? 'Saving...' : 'Save Profile'}
-          </button>
+          {!IS_DEMO_MODE && (
+            <button
+              type="button"
+              onClick={() => saveMutation.mutate()}
+              disabled={!displayName.trim() || saveMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saveMutation.isPending ? 'Saving...' : 'Save Profile'}
+            </button>
+          )}
         </div>
 
         {savedNotice && (
@@ -209,7 +212,7 @@ export function SettingsProfilePanel() {
           </div>
         )}
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <fieldset disabled={IS_DEMO_MODE} className="mt-4 grid gap-4 sm:grid-cols-2 disabled:opacity-80">
           <div>
             <label className="block text-xs font-medium text-stone-700">
               Display Name <span className="text-rose-600">*</span>
@@ -219,7 +222,7 @@ export function SettingsProfilePanel() {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="e.g. Mark Krynsky"
-              className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-100"
             />
             <p className="mt-1 text-[11px] text-stone-400">
               Shown everywhere in the app (sidebar, People directory, timelines).
@@ -232,7 +235,7 @@ export function SettingsProfilePanel() {
               value={legalName}
               onChange={(e) => setLegalName(e.target.value)}
               placeholder="e.g. Mark Albert Krynsky"
-              className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-100"
             />
             <p className="mt-1 text-[11px] text-stone-400">
               Automatically remembered as a matching identity for official documents and records.
@@ -244,7 +247,7 @@ export function SettingsProfilePanel() {
               type="date"
               value={birthDate}
               onChange={(e) => setBirthDate(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-100"
             />
             <p className="mt-1 text-[11px] text-stone-400">
               Used to display your age on dated photos, documents, and timeline events.
@@ -257,10 +260,10 @@ export function SettingsProfilePanel() {
               value={birthPlace}
               onChange={(e) => setBirthPlace(e.target.value)}
               placeholder="e.g. Chicago, Illinois, USA"
-              className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-100"
             />
           </div>
-        </div>
+        </fieldset>
       </section>
 
       {/* Known Aliases, Emails, Phones & Handles */}
@@ -273,41 +276,43 @@ export function SettingsProfilePanel() {
           Add any past or current names, email addresses, phone numbers, ICQ numbers, or screen names that identify you across your archive.
         </p>
 
-        <div className="mt-3 flex flex-wrap gap-2">
-          <select
-            value={newIdType}
-            onChange={(e) => setNewIdType(e.target.value)}
-            className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
-          >
-            {IDENTITY_TYPE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            value={newIdValue}
-            onChange={(e) => setNewIdValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAddIdentity();
-              }
-            }}
-            placeholder={activeIdOption.placeholder}
-            className="min-w-[220px] flex-1 rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={handleAddIdentity}
-            disabled={!newIdValue.trim()}
-            className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 disabled:opacity-40"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add
-          </button>
-        </div>
+        {!IS_DEMO_MODE && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <select
+              value={newIdType}
+              onChange={(e) => setNewIdType(e.target.value)}
+              className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs"
+            >
+              {IDENTITY_TYPE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={newIdValue}
+              onChange={(e) => setNewIdValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddIdentity();
+                }
+              }}
+              placeholder={activeIdOption.placeholder}
+              className="min-w-[220px] flex-1 rounded-xl border border-stone-300 bg-stone-50/50 px-3 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleAddIdentity}
+              disabled={!newIdValue.trim()}
+              className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add
+            </button>
+          </div>
+        )}
 
         <div className="mt-3 flex flex-wrap gap-1.5">
           {identities.length === 0 ? (
@@ -322,14 +327,16 @@ export function SettingsProfilePanel() {
                   {IDENTITY_BADGE_LABELS[ident.identifier_type] || ident.identifier_type}
                 </span>
                 <span>{ident.value}</span>
-                <button
-                  type="button"
-                  onClick={() => setIdentities(identities.filter((_, i) => i !== idx))}
-                  className="text-stone-400 hover:text-rose-600"
-                  aria-label={`Remove ${ident.value}`}
-                >
-                  <X className="h-3 w-3" />
-                </button>
+                {!IS_DEMO_MODE && (
+                  <button
+                    type="button"
+                    onClick={() => setIdentities(identities.filter((_, i) => i !== idx))}
+                    className="text-stone-400 hover:text-rose-600"
+                    aria-label={`Remove ${ident.value}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
               </span>
             ))
           )}
@@ -346,63 +353,67 @@ export function SettingsProfilePanel() {
           Helps distinguish everyday home life from travel and trips across your map and timeline.
         </p>
 
-        <div className="mt-3 grid gap-2 sm:grid-cols-6">
-          <input
-            type="text"
-            value={newHomeCity}
-            onChange={(e) => setNewHomeCity(e.target.value)}
-            placeholder="City"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs sm:col-span-2"
-          />
-          <input
-            type="text"
-            value={newHomeRegion}
-            onChange={(e) => setNewHomeRegion(e.target.value)}
-            placeholder="State / Region"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="text"
-            value={newHomeCountry}
-            onChange={(e) => setNewHomeCountry(e.target.value)}
-            placeholder="Country"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="number"
-            value={newHomeStart}
-            onChange={(e) => setNewHomeStart(e.target.value)}
-            placeholder="From yr"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="number"
-            value={newHomeEnd}
-            onChange={(e) => setNewHomeEnd(e.target.value)}
-            placeholder="To yr"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
-          />
-        </div>
-        <div className="mt-2 flex items-center justify-between">
-          <label className="inline-flex items-center gap-2 text-xs text-stone-600">
-            <input
-              type="checkbox"
-              checked={newHomeCurrent}
-              onChange={(e) => setNewHomeCurrent(e.target.checked)}
-              className="rounded border-stone-300 text-teal-700"
-            />
-            Current home
-          </label>
-          <button
-            type="button"
-            onClick={handleAddHome}
-            disabled={!newHomeCity.trim() && !newHomeRegion.trim() && !newHomeCountry.trim()}
-            className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 disabled:opacity-40"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Location
-          </button>
-        </div>
+        {!IS_DEMO_MODE && (
+          <>
+            <div className="mt-3 grid gap-2 sm:grid-cols-6">
+              <input
+                type="text"
+                value={newHomeCity}
+                onChange={(e) => setNewHomeCity(e.target.value)}
+                placeholder="City"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs sm:col-span-2"
+              />
+              <input
+                type="text"
+                value={newHomeRegion}
+                onChange={(e) => setNewHomeRegion(e.target.value)}
+                placeholder="State / Region"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="text"
+                value={newHomeCountry}
+                onChange={(e) => setNewHomeCountry(e.target.value)}
+                placeholder="Country"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="number"
+                value={newHomeStart}
+                onChange={(e) => setNewHomeStart(e.target.value)}
+                placeholder="From yr"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="number"
+                value={newHomeEnd}
+                onChange={(e) => setNewHomeEnd(e.target.value)}
+                placeholder="To yr"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between">
+              <label className="inline-flex items-center gap-2 text-xs text-stone-600">
+                <input
+                  type="checkbox"
+                  checked={newHomeCurrent}
+                  onChange={(e) => setNewHomeCurrent(e.target.checked)}
+                  className="rounded border-stone-300 text-teal-700"
+                />
+                Current home
+              </label>
+              <button
+                type="button"
+                onClick={handleAddHome}
+                disabled={!newHomeCity.trim() && !newHomeRegion.trim() && !newHomeCountry.trim()}
+                className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Location
+              </button>
+            </div>
+          </>
+        )}
 
         {homeLocations.length > 0 && (
           <div className="mt-3 divide-y divide-stone-100 rounded-xl border border-stone-200">
@@ -423,13 +434,15 @@ export function SettingsProfilePanel() {
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setHomeLocations(homeLocations.filter((_, i) => i !== idx))}
-                  className="text-stone-400 hover:text-rose-600"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {!IS_DEMO_MODE && (
+                  <button
+                    type="button"
+                    onClick={() => setHomeLocations(homeLocations.filter((_, i) => i !== idx))}
+                    className="text-stone-400 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -446,47 +459,51 @@ export function SettingsProfilePanel() {
           Define rough chapters of your life (e.g., &ldquo;College 1998–2002&rdquo;, &ldquo;Seattle Years&rdquo;) to give context to timelines and AI questions.
         </p>
 
-        <div className="mt-3 grid gap-2 sm:grid-cols-6">
-          <input
-            type="text"
-            value={newChapTitle}
-            onChange={(e) => setNewChapTitle(e.target.value)}
-            placeholder="Chapter title (e.g. College Years)"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs sm:col-span-2"
-          />
-          <input
-            type="number"
-            value={newChapStart}
-            onChange={(e) => setNewChapStart(e.target.value)}
-            placeholder="Start yr"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="number"
-            value={newChapEnd}
-            onChange={(e) => setNewChapEnd(e.target.value)}
-            placeholder="End yr"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="text"
-            value={newChapNotes}
-            onChange={(e) => setNewChapNotes(e.target.value)}
-            placeholder="Short note (optional)"
-            className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs sm:col-span-2"
-          />
-        </div>
-        <div className="mt-2 flex justify-end">
-          <button
-            type="button"
-            onClick={handleAddChapter}
-            disabled={!newChapTitle.trim()}
-            className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 disabled:opacity-40"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Chapter
-          </button>
-        </div>
+        {!IS_DEMO_MODE && (
+          <>
+            <div className="mt-3 grid gap-2 sm:grid-cols-6">
+              <input
+                type="text"
+                value={newChapTitle}
+                onChange={(e) => setNewChapTitle(e.target.value)}
+                placeholder="Chapter title (e.g. College Years)"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs sm:col-span-2"
+              />
+              <input
+                type="number"
+                value={newChapStart}
+                onChange={(e) => setNewChapStart(e.target.value)}
+                placeholder="Start yr"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="number"
+                value={newChapEnd}
+                onChange={(e) => setNewChapEnd(e.target.value)}
+                placeholder="End yr"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="text"
+                value={newChapNotes}
+                onChange={(e) => setNewChapNotes(e.target.value)}
+                placeholder="Short note (optional)"
+                className="rounded-xl border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs sm:col-span-2"
+              />
+            </div>
+            <div className="mt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={handleAddChapter}
+                disabled={!newChapTitle.trim()}
+                className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Chapter
+              </button>
+            </div>
+          </>
+        )}
 
         {lifeChapters.length > 0 && (
           <div className="mt-3 divide-y divide-stone-100 rounded-xl border border-stone-200">
@@ -501,13 +518,15 @@ export function SettingsProfilePanel() {
                   )}
                   {c.notes && <span className="ml-2 text-stone-500">— {c.notes}</span>}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setLifeChapters(lifeChapters.filter((_, i) => i !== idx))}
-                  className="text-stone-400 hover:text-rose-600"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {!IS_DEMO_MODE && (
+                  <button
+                    type="button"
+                    onClick={() => setLifeChapters(lifeChapters.filter((_, i) => i !== idx))}
+                    className="text-stone-400 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -523,15 +542,17 @@ export function SettingsProfilePanel() {
         <textarea
           value={bio}
           onChange={(e) => setBio(e.target.value)}
+          disabled={IS_DEMO_MODE}
           rows={3}
           placeholder="Optional 2–3 sentences about yourself to help local AI chat understand your background..."
-          className="mt-3 w-full rounded-xl border border-stone-300 bg-stone-50/50 p-3 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+          className="mt-3 w-full rounded-xl border border-stone-300 bg-stone-50/50 p-3 text-xs focus:border-teal-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-100"
         />
 
         <label className="mt-3 flex items-start gap-2.5 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs">
           <input
             type="checkbox"
             checked={shareCloud}
+            disabled={IS_DEMO_MODE}
             onChange={(e) => setShareCloud(e.target.checked)}
             className="mt-0.5 rounded border-stone-300 text-teal-700"
           />
@@ -543,17 +564,19 @@ export function SettingsProfilePanel() {
           </div>
         </label>
 
-        <div className="mt-4 flex justify-end">
-          <button
-            type="button"
-            onClick={() => saveMutation.mutate()}
-            disabled={!displayName.trim() || saveMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {saveMutation.isPending ? 'Saving...' : 'Save Profile'}
-          </button>
-        </div>
+        {!IS_DEMO_MODE && (
+          <div className="mt-4 flex justify-end">
+            <button
+              type="button"
+              onClick={() => saveMutation.mutate()}
+              disabled={!displayName.trim() || saveMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saveMutation.isPending ? 'Saving...' : 'Save Profile'}
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

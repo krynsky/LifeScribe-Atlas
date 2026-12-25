@@ -1257,7 +1257,7 @@ def seed_demo_archive(target_dir: Path) -> Path:
             """,
             (
                 "aisug_01", "demo_note_espresso_2025", "pending", "Travel & Places", "note",
-                json.dumps([{"tag_type": "place", "value": "Seattle"}, {"tag_type": "topic", "value": "Coffee"}]),
+                json.dumps(["Seattle", "Coffee"]),
                 "2025-02-14", "Mentions Seattle coffee shops and the Colman Dock ferry kiosk.", "demo-local-llm", now,
             ),
         )

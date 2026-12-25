@@ -24,8 +24,9 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { api, type ClassificationRule, type RulePreviewResponse } from '../api/client';
+import { api, IS_DEMO_MODE, type ClassificationRule, type RulePreviewResponse } from '../api/client';
 import { DomainBadge } from '../components/Badges';
+import { DemoReadOnlyBanner } from '../components/DemoReadOnlyBanner';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import {
   ConceptMultiPicker,
@@ -566,50 +567,56 @@ export function RulesTriagePage() {
         </div>
       </div>
 
+      <DemoReadOnlyBanner section="Classification rules & triage" />
+
       {/* TAB 1: SAVED CLASSIFICATION RULES */}
       {tab === 'rules' && (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left Pane: Saved Rules List */}
-          <section className="space-y-3 lg:col-span-7">
+          <section className={`space-y-3 ${IS_DEMO_MODE ? 'lg:col-span-12' : 'lg:col-span-7'}`}>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-xs">
               <div className="flex items-center gap-3">
                 <h2 className="text-sm font-semibold text-stone-900">Saved Auto-Classification Rules</h2>
-                <button
-                  type="button"
-                  onClick={resetRuleEditor}
-                  className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
-                >
-                  <Plus className="h-3.5 w-3.5" /> New Rule
-                </button>
+                {!IS_DEMO_MODE && (
+                  <button
+                    type="button"
+                    onClick={resetRuleEditor}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> New Rule
+                  </button>
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <label
-                  className="flex items-center gap-1.5 text-[11px] text-stone-600"
-                  title="By default, items whose Life Domain was manually set are skipped."
-                >
-                  <input
-                    type="checkbox"
-                    checked={overrideManualLocks}
-                    onChange={(e) => setOverrideManualLocks(e.target.checked)}
-                    className="rounded border-stone-300 text-teal-700"
-                  />
-                  Override manual locks
-                </label>
-                <button
-                  type="button"
-                  onClick={() => applyAllMutation.mutate()}
-                  disabled={rules.length === 0 || applyAllMutation.isPending}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-                >
-                  {applyAllMutation.isPending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  Apply All Enabled
-                </button>
-              </div>
+              {!IS_DEMO_MODE && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    className="flex items-center gap-1.5 text-[11px] text-stone-600"
+                    title="By default, items whose Life Domain was manually set are skipped."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={overrideManualLocks}
+                      onChange={(e) => setOverrideManualLocks(e.target.checked)}
+                      className="rounded border-stone-300 text-teal-700"
+                    />
+                    Override manual locks
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => applyAllMutation.mutate()}
+                    disabled={rules.length === 0 || applyAllMutation.isPending}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                  >
+                    {applyAllMutation.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    Apply All Enabled
+                  </button>
+                </div>
+              )}
             </div>
 
             {applyFeedback && (
@@ -662,15 +669,25 @@ export function RulesTriagePage() {
                           <span className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] text-stone-600">
                             priority {rule.priority}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => toggleRuleMutation.mutate({ id: rule.id, enabled: !rule.enabled })}
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                              rule.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-stone-500'
-                            }`}
-                          >
-                            {rule.enabled ? 'Enabled' : 'Disabled'}
-                          </button>
+                          {IS_DEMO_MODE ? (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                rule.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-stone-500'
+                              }`}
+                            >
+                              {rule.enabled ? 'Enabled' : 'Disabled'}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => toggleRuleMutation.mutate({ id: rule.id, enabled: !rule.enabled })}
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                rule.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-stone-500'
+                              }`}
+                            >
+                              {rule.enabled ? 'Enabled' : 'Disabled'}
+                            </button>
+                          )}
                         </div>
 
                         {/* IF pills */}
@@ -800,6 +817,7 @@ export function RulesTriagePage() {
                       </div>
 
                       {/* Rule Actions */}
+                      {!IS_DEMO_MODE && (
                       <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
@@ -847,6 +865,7 @@ export function RulesTriagePage() {
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -855,6 +874,7 @@ export function RulesTriagePage() {
           </section>
 
           {/* Right Pane: Visual Rule Builder / Editor */}
+          {!IS_DEMO_MODE && (
           <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs lg:col-span-5 lg:self-start">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-stone-900">
@@ -1198,6 +1218,7 @@ export function RulesTriagePage() {
               </div>
             )}
           </section>
+          )}
         </div>
       )}
 
@@ -1244,13 +1265,15 @@ export function RulesTriagePage() {
               <div className="flex items-center gap-2">
                 {hasTriageFilters && (
                   <>
-                    <button
-                      type="button"
-                      onClick={promoteTriageFilterToRule}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-900 hover:bg-teal-100"
-                    >
-                      <Wand2 className="h-3.5 w-3.5" /> Save Filter as Rule
-                    </button>
+                    {!IS_DEMO_MODE && (
+                      <button
+                        type="button"
+                        onClick={promoteTriageFilterToRule}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-900 hover:bg-teal-100"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" /> Save Filter as Rule
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1346,62 +1369,69 @@ export function RulesTriagePage() {
           </div>
 
           {/* Bulk Assign Bar */}
-          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50/70 p-3 text-xs">
-            <div className="flex items-center gap-1.5 font-medium text-stone-700 pt-1">
+          {IS_DEMO_MODE ? (
+            <div className="flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs font-medium text-stone-700">
               <Filter className="h-3.5 w-3.5 text-teal-700" />
-              <span>
-                {triageSelected.length} selected of {triageTotal.toLocaleString()} matching
-              </span>
+              <span>{triageTotal.toLocaleString()} matching item(s) — click any row to inspect</span>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={triageDomain}
-                onChange={(e) => setTriageDomain(e.target.value)}
-                className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
-              >
-                <option value="">Keep domain</option>
-                {canonicalDomains.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-              <div className="w-52">
-                <ConceptMultiPicker
-                  selected={triageAddConcepts}
-                  onChange={setTriageAddConcepts}
-                  placeholder="Add canonical tags..."
-                />
+          ) : (
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50/70 p-3 text-xs">
+              <div className="flex items-center gap-1.5 font-medium text-stone-700 pt-1">
+                <Filter className="h-3.5 w-3.5 text-teal-700" />
+                <span>
+                  {triageSelected.length} selected of {triageTotal.toLocaleString()} matching
+                </span>
               </div>
-              <input
-                type="text"
-                value={triageExtraTags}
-                onChange={(e) => setTriageExtraTags(e.target.value)}
-                placeholder="Or new tags (comma-sep)"
-                className="w-40 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
-              />
-              <select
-                value={triagePrivacy}
-                onChange={(e) => setTriagePrivacy(e.target.value)}
-                className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
-              >
-                <option value="">Keep privacy</option>
-                <option value="private">Private</option>
-                <option value="shareable">Shareable</option>
-                <option value="publishable">Publishable</option>
-                <option value="restricted">Restricted</option>
-              </select>
-              <button
-                type="button"
-                disabled={triageSelected.length === 0 || bulkTriageMutation.isPending}
-                onClick={() => bulkTriageMutation.mutate()}
-                className="rounded-lg bg-teal-700 px-3.5 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-              >
-                Assign to {triageSelected.length} selected
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={triageDomain}
+                  onChange={(e) => setTriageDomain(e.target.value)}
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
+                >
+                  <option value="">Keep domain</option>
+                  {canonicalDomains.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <div className="w-52">
+                  <ConceptMultiPicker
+                    selected={triageAddConcepts}
+                    onChange={setTriageAddConcepts}
+                    placeholder="Add canonical tags..."
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={triageExtraTags}
+                  onChange={(e) => setTriageExtraTags(e.target.value)}
+                  placeholder="Or new tags (comma-sep)"
+                  className="w-40 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
+                />
+                <select
+                  value={triagePrivacy}
+                  onChange={(e) => setTriagePrivacy(e.target.value)}
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5"
+                >
+                  <option value="">Keep privacy</option>
+                  <option value="private">Private</option>
+                  <option value="shareable">Shareable</option>
+                  <option value="publishable">Publishable</option>
+                  <option value="restricted">Restricted</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={triageSelected.length === 0 || bulkTriageMutation.isPending}
+                  onClick={() => bulkTriageMutation.mutate()}
+                  className="rounded-lg bg-teal-700 px-3.5 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                >
+                  Assign to {triageSelected.length} selected
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {triageFeedback && (
             <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
@@ -1426,17 +1456,19 @@ export function RulesTriagePage() {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-stone-200 bg-stone-50 text-[11px] uppercase tracking-wider text-stone-500">
                     <tr>
-                      <th className="w-8 px-3 py-2">
-                        <input
-                          type="checkbox"
-                          checked={queueItems.length > 0 && queueItems.every((i) => triageSelected.includes(i.id))}
-                          onChange={() =>
-                            setTriageSelected(
-                              queueItems.every((i) => triageSelected.includes(i.id)) ? [] : queueItems.map((i) => i.id),
-                            )
-                          }
-                        />
-                      </th>
+                      {!IS_DEMO_MODE && (
+                        <th className="w-8 px-3 py-2">
+                          <input
+                            type="checkbox"
+                            checked={queueItems.length > 0 && queueItems.every((i) => triageSelected.includes(i.id))}
+                            onChange={() =>
+                              setTriageSelected(
+                                queueItems.every((i) => triageSelected.includes(i.id)) ? [] : queueItems.map((i) => i.id),
+                              )
+                            }
+                          />
+                        </th>
+                      )}
                       <th className="px-3 py-2">Title & Path</th>
                       <th className="px-3 py-2">Life Domain</th>
                       <th className="px-3 py-2">Type</th>
@@ -1446,17 +1478,19 @@ export function RulesTriagePage() {
                   <tbody className="divide-y divide-stone-100">
                     {queueItems.map((it) => (
                       <tr key={it.id} className="hover:bg-stone-50/70">
-                        <td className="px-3 py-2">
-                          <input
-                            type="checkbox"
-                            checked={triageSelected.includes(it.id)}
-                            onChange={() =>
-                              setTriageSelected((prev) =>
-                                prev.includes(it.id) ? prev.filter((x) => x !== it.id) : [...prev, it.id],
-                              )
-                            }
-                          />
-                        </td>
+                        {!IS_DEMO_MODE && (
+                          <td className="px-3 py-2">
+                            <input
+                              type="checkbox"
+                              checked={triageSelected.includes(it.id)}
+                              onChange={() =>
+                                setTriageSelected((prev) =>
+                                  prev.includes(it.id) ? prev.filter((x) => x !== it.id) : [...prev, it.id],
+                                )
+                              }
+                            />
+                          </td>
+                        )}
                         <td className="max-w-md px-3 py-2">
                           <button
                             type="button"
@@ -1528,44 +1562,46 @@ export function RulesTriagePage() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <button
-                type="button"
-                disabled={llmCfg?.provider === 'none' || generateAiMutation.isPending}
-                onClick={() => generateAiMutation.mutate()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-              >
-                {generateAiMutation.isPending ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
+            {!IS_DEMO_MODE && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  disabled={llmCfg?.provider === 'none' || generateAiMutation.isPending}
+                  onClick={() => generateAiMutation.mutate()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                >
+                  {generateAiMutation.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  Generate Suggestions (Up to 10)
+                </button>
+                {selectedSuggestions.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => approveAiMutation.mutate(selectedSuggestions)}
+                      disabled={approveAiMutation.isPending}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-medium text-white hover:bg-emerald-800"
+                    >
+                      <Check className="h-3.5 w-3.5" /> Approve ({selectedSuggestions.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => rejectAiMutation.mutate(selectedSuggestions)}
+                      disabled={rejectAiMutation.isPending}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-medium text-rose-700 hover:bg-rose-50"
+                    >
+                      <X className="h-3.5 w-3.5" /> Reject ({selectedSuggestions.length})
+                    </button>
+                  </>
                 )}
-                Generate Suggestions (Up to 10)
-              </button>
-              {selectedSuggestions.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => approveAiMutation.mutate(selectedSuggestions)}
-                    disabled={approveAiMutation.isPending}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-medium text-white hover:bg-emerald-800"
-                  >
-                    <Check className="h-3.5 w-3.5" /> Approve ({selectedSuggestions.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => rejectAiMutation.mutate(selectedSuggestions)}
-                    disabled={rejectAiMutation.isPending}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-medium text-rose-700 hover:bg-rose-50"
-                  >
-                    <X className="h-3.5 w-3.5" /> Reject ({selectedSuggestions.length})
-                  </button>
-                </>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
-          {llmCfg?.provider === 'none' && (
+          {!IS_DEMO_MODE && llmCfg?.provider === 'none' && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
               No LLM provider is configured. Configure local Ollama, LM Studio, or an opt-in cloud model under{' '}
               <Link to="/settings" className="font-semibold underline">
@@ -1595,39 +1631,43 @@ export function RulesTriagePage() {
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-stone-200 bg-stone-50 text-[11px] uppercase text-stone-500">
                   <tr>
-                    <th className="w-8 px-3 py-2">
-                      <input
-                        type="checkbox"
-                        checked={aiSuggestions.length > 0 && aiSuggestions.every((s) => selectedSuggestions.includes(s.id))}
-                        onChange={() =>
-                          setSelectedSuggestions(
-                            aiSuggestions.every((s) => selectedSuggestions.includes(s.id))
-                              ? []
-                              : aiSuggestions.map((s) => s.id),
-                          )
-                        }
-                      />
-                    </th>
+                    {!IS_DEMO_MODE && (
+                      <th className="w-8 px-3 py-2">
+                        <input
+                          type="checkbox"
+                          checked={aiSuggestions.length > 0 && aiSuggestions.every((s) => selectedSuggestions.includes(s.id))}
+                          onChange={() =>
+                            setSelectedSuggestions(
+                              aiSuggestions.every((s) => selectedSuggestions.includes(s.id))
+                                ? []
+                                : aiSuggestions.map((s) => s.id),
+                            )
+                          }
+                        />
+                      </th>
+                    )}
                     <th className="px-3 py-2">Item</th>
                     <th className="px-3 py-2">Proposed Classification</th>
                     <th className="px-3 py-2">Rationale</th>
-                    <th className="px-3 py-2 text-right">Review</th>
+                    {!IS_DEMO_MODE && <th className="px-3 py-2 text-right">Review</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {aiSuggestions.map((sug) => (
                     <tr key={sug.id} className="hover:bg-stone-50/70">
-                      <td className="px-3 py-2">
-                        <input
-                          type="checkbox"
-                          checked={selectedSuggestions.includes(sug.id)}
-                          onChange={() =>
-                            setSelectedSuggestions((prev) =>
-                              prev.includes(sug.id) ? prev.filter((x) => x !== sug.id) : [...prev, sug.id],
-                            )
-                          }
-                        />
-                      </td>
+                      {!IS_DEMO_MODE && (
+                        <td className="px-3 py-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedSuggestions.includes(sug.id)}
+                            onChange={() =>
+                              setSelectedSuggestions((prev) =>
+                                prev.includes(sug.id) ? prev.filter((x) => x !== sug.id) : [...prev, sug.id],
+                              )
+                            }
+                          />
+                        </td>
+                      )}
                       <td className="max-w-xs px-3 py-2">
                         <button
                           type="button"
@@ -1652,33 +1692,45 @@ export function RulesTriagePage() {
                         </div>
                         {sug.suggested_tags.length > 0 && (
                           <div className="mt-1 flex flex-wrap gap-1">
-                            {sug.suggested_tags.map((t) => (
-                              <span key={t} className="rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] text-teal-800">
-                                +{t}
-                              </span>
-                            ))}
+                            {sug.suggested_tags.map((t, idx) => {
+                              const label =
+                                typeof t === 'string'
+                                  ? t
+                                  : String((t as { value?: string })?.value ?? '');
+                              if (!label) return null;
+                              return (
+                                <span
+                                  key={`${label}-${idx}`}
+                                  className="rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] text-teal-800"
+                                >
+                                  +{label}
+                                </span>
+                              );
+                            })}
                           </div>
                         )}
                       </td>
                       <td className="max-w-sm px-3 py-2 text-stone-600">{sug.rationale || '—'}</td>
-                      <td className="px-3 py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => approveAiMutation.mutate([sug.id])}
-                            className="rounded-lg bg-emerald-50 px-2 py-1 font-medium text-emerald-800 hover:bg-emerald-100"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => rejectAiMutation.mutate([sug.id])}
-                            className="rounded-lg bg-rose-50 px-2 py-1 font-medium text-rose-700 hover:bg-rose-100"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      </td>
+                      {!IS_DEMO_MODE && (
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => approveAiMutation.mutate([sug.id])}
+                              className="rounded-lg bg-emerald-50 px-2 py-1 font-medium text-emerald-800 hover:bg-emerald-100"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => rejectAiMutation.mutate([sug.id])}
+                              className="rounded-lg bg-rose-50 px-2 py-1 font-medium text-rose-700 hover:bg-rose-100"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

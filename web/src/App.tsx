@@ -2,6 +2,7 @@ import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { IS_DEMO_MODE } from './lib/mediaUrls';
 import { AppShell } from './components/AppShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ChatPage } from './pages/ChatPage';
 import { DomainsPage } from './pages/DomainsPage';
 import { FamilyTreePage } from './pages/FamilyTreePage';
@@ -39,31 +40,33 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <Router>
         <AppShell>
-          <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<OverviewPage />} />
-            <Route path="/overview" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/timeline" element={<TimelinePage />} />
-            <Route path="/map" element={<MapPage />} />
-            <Route path="/domains" element={<DomainsPage />} />
-            <Route path="/health" element={<PersonalHealthPage />} />
-            <Route path="/audit" element={<HealthPage />} />
-            <Route path="/reader" element={<ReaderPage />} />
-            <Route path="/explorer" element={<RedirectToReader />} />
-            <Route path="/reader-new" element={<RedirectToReader />} />
-            <Route path="/chat" element={<ChatPage />} />
-            <Route path="/sources" element={<SourcesPage />} />
-            <Route path="/people" element={<PeoplePage />} />
-            <Route path="/family" element={<FamilyTreePage />} />
-            <Route path="/family-tree" element={<FamilyTreePage />} />
-            <Route path="/finance" element={<FinancePage />} />
-            <Route path="/tags" element={<TagsPage />} />
-            <Route path="/rules" element={<RulesTriagePage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/guide" element={<UserGuidePage />} />
-            <Route path="/user-guide" element={<Navigate to="/guide" replace />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
+          <ErrorBoundary>
+            <Routes>
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/dashboard" element={<OverviewPage />} />
+              <Route path="/overview" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/timeline" element={<TimelinePage />} />
+              <Route path="/map" element={<MapPage />} />
+              <Route path="/domains" element={<DomainsPage />} />
+              <Route path="/health" element={<PersonalHealthPage />} />
+              <Route path="/audit" element={<HealthPage />} />
+              <Route path="/reader" element={<ReaderPage />} />
+              <Route path="/explorer" element={<RedirectToReader />} />
+              <Route path="/reader-new" element={<RedirectToReader />} />
+              <Route path="/chat" element={<ChatPage />} />
+              <Route path="/sources" element={<SourcesPage />} />
+              <Route path="/people" element={<PeoplePage />} />
+              <Route path="/family" element={<FamilyTreePage />} />
+              <Route path="/family-tree" element={<FamilyTreePage />} />
+              <Route path="/finance" element={<FinancePage />} />
+              <Route path="/tags" element={<TagsPage />} />
+              <Route path="/rules" element={<RulesTriagePage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/guide" element={<UserGuidePage />} />
+              <Route path="/user-guide" element={<Navigate to="/guide" replace />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </ErrorBoundary>
         </AppShell>
       </Router>
     </QueryClientProvider>

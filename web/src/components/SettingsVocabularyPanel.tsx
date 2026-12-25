@@ -27,10 +27,12 @@ import {
 import {
   api,
   buildExplorerUrl,
+  IS_DEMO_MODE,
   type VocabularyConcept,
   type VocabularyTreeNode,
 } from '../api/client';
 import { DomainBadge } from './Badges';
+import { DemoReadOnlyBanner } from './DemoReadOnlyBanner';
 import { ItemInspectorDrawer } from './ItemInspectorDrawer';
 import { formatContentType } from '../lib/labels';
 
@@ -334,8 +336,9 @@ export function SettingsVocabularyPanel() {
     return (
       <div key={node.id}>
         <div
-          draggable
+          draggable={!IS_DEMO_MODE}
           onDragStart={(e) => {
+            if (IS_DEMO_MODE) return;
             e.stopPropagation();
             e.dataTransfer.effectAllowed = 'move';
             e.dataTransfer.setData('text/plain', node.id);
@@ -347,7 +350,7 @@ export function SettingsVocabularyPanel() {
             setPendingDrop(null);
           }}
           onDragOver={(e) => {
-            if (!draggingNode || draggingNode.id === node.id) return;
+            if (IS_DEMO_MODE || !draggingNode || draggingNode.id === node.id) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
             if (dragOverId !== node.id) setDragOverId(node.id);
@@ -356,6 +359,7 @@ export function SettingsVocabularyPanel() {
             if (dragOverId === node.id) setDragOverId(null);
           }}
           onDrop={(e) => {
+            if (IS_DEMO_MODE) return;
             e.preventDefault();
             e.stopPropagation();
             setDragOverId(null);
@@ -383,10 +387,12 @@ export function SettingsVocabularyPanel() {
           }`}
         >
           <div className="flex min-w-0 items-center gap-1">
-            <GripVertical
-              className="h-3.5 w-3.5 shrink-0 cursor-grab text-stone-300 group-hover:text-stone-500 active:cursor-grabbing"
-              aria-hidden="true"
-            />
+            {!IS_DEMO_MODE && (
+              <GripVertical
+                className="h-3.5 w-3.5 shrink-0 cursor-grab text-stone-300 group-hover:text-stone-500 active:cursor-grabbing"
+                aria-hidden="true"
+              />
+            )}
             {hasChildren ? (
               <button
                 type="button"
@@ -429,7 +435,7 @@ export function SettingsVocabularyPanel() {
                 Drop to Nest / Merge
               </span>
             )}
-            {node.status === 'unreviewed' && !isDragTarget && (
+            {!IS_DEMO_MODE && node.status === 'unreviewed' && !isDragTarget && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -463,6 +469,7 @@ export function SettingsVocabularyPanel() {
 
   return (
     <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
+      <DemoReadOnlyBanner section="Tags & vocabulary" />
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -475,32 +482,34 @@ export function SettingsVocabularyPanel() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {peopleMatchCount > 0 && (
+        {!IS_DEMO_MODE && (
+          <div className="flex flex-wrap items-center gap-2">
+            {peopleMatchCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setReviewPeopleOpen(!reviewPeopleOpen)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  reviewPeopleOpen
+                    ? 'border-amber-400 bg-amber-100 text-amber-950'
+                    : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                }`}
+                title="Inspect and selectively ignore tags that duplicate names already tracked in your People directory"
+              >
+                <UserX className="h-3.5 w-3.5" />
+                Review People-Matching Tags ({peopleMatchCount})
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setReviewPeopleOpen(!reviewPeopleOpen)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
-                reviewPeopleOpen
-                  ? 'border-amber-400 bg-amber-100 text-amber-950'
-                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-              }`}
-              title="Inspect and selectively ignore tags that duplicate names already tracked in your People directory"
+              onClick={() => syncMutation.mutate()}
+              disabled={syncMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
             >
-              <UserX className="h-3.5 w-3.5" />
-              Review People-Matching Tags ({peopleMatchCount})
+              <RefreshCw className={`h-3.5 w-3.5 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
+              Sync from Archive
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => syncMutation.mutate()}
-            disabled={syncMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
-            Sync from Archive
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Sub-tabs + View Mode + Add Term */}
@@ -580,49 +589,51 @@ export function SettingsVocabularyPanel() {
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 ${
                 viewMode === 'list' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:text-stone-900'
               }`}
-              title="Flat list with bulk checkboxes for merge & ignore"
+              title={IS_DEMO_MODE ? 'Flat list view' : 'Flat list with bulk checkboxes for merge & ignore'}
             >
-              <List className="h-3.5 w-3.5" /> Flat / Bulk
+              <List className="h-3.5 w-3.5" /> {IS_DEMO_MODE ? 'Flat' : 'Flat / Bulk'}
             </button>
           </div>
         </div>
 
         {/* Add top-level canonical tag */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (newLabel.trim()) {
-              createMutation.mutate({ pref_label: newLabel.trim(), concept_kind: newKind });
-            }
-          }}
-          className="flex flex-wrap items-center gap-1.5 text-xs"
-        >
-          <select
-            value={newKind}
-            onChange={(e) => setNewKind(e.target.value)}
-            className="rounded-lg border border-stone-300 bg-white px-2 py-1.5"
+        {!IS_DEMO_MODE && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (newLabel.trim()) {
+                createMutation.mutate({ pref_label: newLabel.trim(), concept_kind: newKind });
+              }
+            }}
+            className="flex flex-wrap items-center gap-1.5 text-xs"
           >
-            {CONCEPT_KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            value={newLabel}
-            onChange={(e) => setNewLabel(e.target.value)}
-            placeholder="New canonical tag..."
-            className="w-40 rounded-lg border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 focus:border-teal-600 focus:bg-white focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!newLabel.trim() || createMutation.isPending}
-            className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add
-          </button>
-        </form>
+            <select
+              value={newKind}
+              onChange={(e) => setNewKind(e.target.value)}
+              className="rounded-lg border border-stone-300 bg-white px-2 py-1.5"
+            >
+              {CONCEPT_KINDS.map((k) => (
+                <option key={k.value} value={k.value}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={newLabel}
+              onChange={(e) => setNewLabel(e.target.value)}
+              placeholder="New canonical tag..."
+              className="w-40 rounded-lg border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!newLabel.trim() || createMutation.isPending}
+              className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add
+            </button>
+          </form>
+        )}
       </div>
 
       {notice && (
@@ -746,7 +757,7 @@ export function SettingsVocabularyPanel() {
       )}
 
       {/* Bulk Action Bar (Flat / Bulk mode) */}
-      {viewMode === 'list' && checkedIds.length > 0 && (
+      {!IS_DEMO_MODE && viewMode === 'list' && checkedIds.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-300 bg-teal-50 px-3.5 py-2 text-xs">
           <span className="font-semibold text-teal-950">{checkedIds.length} selected</span>
           {tab !== 'canonical' && (
@@ -1003,7 +1014,7 @@ export function SettingsVocabularyPanel() {
             </div>
           )}
 
-          {viewMode === 'tree' && !pendingDrop && !draggingNode && (
+          {!IS_DEMO_MODE && viewMode === 'tree' && !pendingDrop && !draggingNode && (
             <div className="px-1 text-[11px] text-stone-400">
               Tip: Drag any tag onto another tag to nest it as a sub-tag or merge it as a synonym.
             </div>
@@ -1037,13 +1048,15 @@ export function SettingsVocabularyPanel() {
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={checkedIds.includes(c.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={() => toggleCheck(c.id)}
-                          className="rounded border-stone-300 text-teal-700"
-                        />
+                        {!IS_DEMO_MODE && (
+                          <input
+                            type="checkbox"
+                            checked={checkedIds.includes(c.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => toggleCheck(c.id)}
+                            className="rounded border-stone-300 text-teal-700"
+                          />
+                        )}
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             {c.parent_label && (
@@ -1144,7 +1157,7 @@ export function SettingsVocabularyPanel() {
                   >
                     <ExternalLink className="h-3.5 w-3.5" /> Explorer
                   </button>
-                  {detail.status === 'unreviewed' && (
+                  {!IS_DEMO_MODE && detail.status === 'unreviewed' && (
                     <button
                       type="button"
                       onClick={() => updateMutation.mutate({ id: detail.id, status: 'canonical' })}
@@ -1153,7 +1166,7 @@ export function SettingsVocabularyPanel() {
                       <Check className="h-3.5 w-3.5" /> Approve
                     </button>
                   )}
-                  {detail.status !== 'ignored' ? (
+                  {!IS_DEMO_MODE && (detail.status !== 'ignored' ? (
                     <>
                       <button
                         type="button"
@@ -1180,19 +1193,19 @@ export function SettingsVocabularyPanel() {
                     >
                       <RotateCcw className="h-3.5 w-3.5" /> Restore
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
 
               {/* Edit Tag Properties (Rename, Kind, Parent) */}
-              <div className="grid gap-3 rounded-xl border border-stone-200 bg-white p-3.5 sm:grid-cols-3">
+              <fieldset disabled={IS_DEMO_MODE} className="grid gap-3 rounded-xl border border-stone-200 bg-white p-3.5 sm:grid-cols-3 disabled:opacity-90">
                 <div>
                   <label className="block text-[11px] font-medium text-stone-600">Canonical Label</label>
                   <input
                     type="text"
                     value={editLabel}
                     onChange={(e) => setEditLabel(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50/50 px-2.5 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50"
                   />
                 </div>
                 <div>
@@ -1200,7 +1213,7 @@ export function SettingsVocabularyPanel() {
                   <select
                     value={editKind}
                     onChange={(e) => setEditKind(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:bg-stone-50"
                   >
                     {CONCEPT_KINDS.map((k) => (
                       <option key={k.value} value={k.value}>
@@ -1214,7 +1227,7 @@ export function SettingsVocabularyPanel() {
                   <select
                     value={editParentId}
                     onChange={(e) => setEditParentId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:bg-stone-50"
                   >
                     <option value="">Top-level (no parent)</option>
                     {parentChoices
@@ -1226,59 +1239,63 @@ export function SettingsVocabularyPanel() {
                       ))}
                   </select>
                 </div>
-                <div className="flex justify-end sm:col-span-3">
-                  <button
-                    type="button"
-                    disabled={!editLabel.trim() || updateMutation.isPending}
-                    onClick={() =>
-                      updateMutation.mutate({
-                        id: detail.id,
-                        pref_label: editLabel.trim(),
-                        concept_kind: editKind,
-                        parent_id: editParentId || null,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-                  >
-                    <Save className="h-3.5 w-3.5" /> Save Changes
-                  </button>
-                </div>
-              </div>
+                {!IS_DEMO_MODE && (
+                  <div className="flex justify-end sm:col-span-3">
+                    <button
+                      type="button"
+                      disabled={!editLabel.trim() || updateMutation.isPending}
+                      onClick={() =>
+                        updateMutation.mutate({
+                          id: detail.id,
+                          pref_label: editLabel.trim(),
+                          concept_kind: editKind,
+                          parent_id: editParentId || null,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                    >
+                      <Save className="h-3.5 w-3.5" /> Save Changes
+                    </button>
+                  </div>
+                )}
+              </fieldset>
 
               {/* Sub-Tags (Children) */}
               <div className="space-y-2 rounded-xl border border-stone-200 bg-white p-3.5 text-xs">
                 <div className="font-semibold text-stone-900">
                   Sub-Tags under &ldquo;{detail.pref_label}&rdquo; ({detail.children.length})
                 </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (newChildLabel.trim()) {
-                      createMutation.mutate({
-                        pref_label: newChildLabel.trim(),
-                        concept_kind: detail.concept_kind,
-                        parent_id: detail.id,
-                      });
-                    }
-                  }}
-                  className="flex gap-2"
-                >
-                  <input
-                    type="text"
-                    value={newChildLabel}
-                    onChange={(e) => setNewChildLabel(e.target.value)}
-                    placeholder={`Add a child tag under ${detail.pref_label}...`}
-                    className="flex-1 rounded-lg border border-stone-300 bg-stone-50/50 px-2.5 py-1 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newChildLabel.trim() || createMutation.isPending}
-                    className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-40"
+                {!IS_DEMO_MODE && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (newChildLabel.trim()) {
+                        createMutation.mutate({
+                          pref_label: newChildLabel.trim(),
+                          concept_kind: detail.concept_kind,
+                          parent_id: detail.id,
+                        });
+                      }
+                    }}
+                    className="flex gap-2"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Add Sub-Tag
-                  </button>
-                </form>
-                {detail.children.length > 0 && (
+                    <input
+                      type="text"
+                      value={newChildLabel}
+                      onChange={(e) => setNewChildLabel(e.target.value)}
+                      placeholder={`Add a child tag under ${detail.pref_label}...`}
+                      className="flex-1 rounded-lg border border-stone-300 bg-stone-50/50 px-2.5 py-1 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newChildLabel.trim() || createMutation.isPending}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-40"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Sub-Tag
+                    </button>
+                  </form>
+                )}
+                {detail.children.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {detail.children.map((ch) => (
                       <button
@@ -1293,7 +1310,9 @@ export function SettingsVocabularyPanel() {
                       </button>
                     ))}
                   </div>
-                )}
+                ) : IS_DEMO_MODE ? (
+                  <div className="text-[11px] text-stone-400">No sub-tags.</div>
+                ) : null}
               </div>
 
               {/* Remembered Synonyms */}
@@ -1301,30 +1320,32 @@ export function SettingsVocabularyPanel() {
                 <div className="font-semibold text-stone-900">
                   Remembered Synonyms ({detail.aliases.length})
                 </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (newAliasInput.trim()) {
-                      addAliasMutation.mutate({ id: detail.id, value: newAliasInput.trim() });
-                    }
-                  }}
-                  className="flex gap-2"
-                >
-                  <input
-                    type="text"
-                    value={newAliasInput}
-                    onChange={(e) => setNewAliasInput(e.target.value)}
-                    placeholder="Add synonym (auto-maps on future scans)..."
-                    className="flex-1 rounded-lg border border-stone-300 bg-stone-50/50 px-2.5 py-1 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newAliasInput.trim() || addAliasMutation.isPending}
-                    className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+                {!IS_DEMO_MODE && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (newAliasInput.trim()) {
+                        addAliasMutation.mutate({ id: detail.id, value: newAliasInput.trim() });
+                      }
+                    }}
+                    className="flex gap-2"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Add
-                  </button>
-                </form>
+                    <input
+                      type="text"
+                      value={newAliasInput}
+                      onChange={(e) => setNewAliasInput(e.target.value)}
+                      placeholder="Add synonym (auto-maps on future scans)..."
+                      className="flex-1 rounded-lg border border-stone-300 bg-stone-50/50 px-2.5 py-1 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newAliasInput.trim() || addAliasMutation.isPending}
+                      className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add
+                    </button>
+                  </form>
+                )}
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {detail.aliases.map((a) => (
                     <span
@@ -1332,15 +1353,20 @@ export function SettingsVocabularyPanel() {
                       className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 text-[11px] text-stone-700"
                     >
                       {a.value}
-                      <button
-                        type="button"
-                        onClick={() => removeAliasMutation.mutate({ conceptId: detail.id, aliasId: a.id })}
-                        className="text-stone-400 hover:text-rose-600"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
+                      {!IS_DEMO_MODE && (
+                        <button
+                          type="button"
+                          onClick={() => removeAliasMutation.mutate({ conceptId: detail.id, aliasId: a.id })}
+                          className="text-stone-400 hover:text-rose-600"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
                     </span>
                   ))}
+                  {IS_DEMO_MODE && detail.aliases.length === 0 && (
+                    <span className="text-[11px] text-stone-400">No remembered synonyms.</span>
+                  )}
                 </div>
               </div>
 
