@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import {
   api,
+  IS_DEMO_MODE,
   streamChatMessage,
   type ChatCitation,
   type ChatMessageRecord,
@@ -303,7 +304,7 @@ export function ChatPage() {
   const { data: probedModels } = useQuery({
     queryKey: ['llm-provider-models', effectiveProviderId],
     queryFn: () => api.probeLLMProviderModels(effectiveProviderId),
-    enabled: Boolean(effectiveProviderId && effectiveProviderId !== 'none'),
+    enabled: !IS_DEMO_MODE && Boolean(effectiveProviderId && effectiveProviderId !== 'none'),
     staleTime: 30000,
     retry: false,
   });
@@ -603,6 +604,9 @@ export function ChatPage() {
   }, [profile?.display_name]);
 
   const privacyBadge = useMemo(() => {
+    if (IS_DEMO_MODE) {
+      return { label: 'Interactive Demo · Local Data', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+    }
     if (effectiveProviderId === 'none') {
       return { label: 'Zero-AI · Local SQLite', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
     }
@@ -659,9 +663,11 @@ export function ChatPage() {
               </Link>
             </div>
             <div className="mt-1 truncate font-mono font-semibold text-stone-900">
-              {effectiveProviderId === 'none'
-                ? 'Evidence-only (Zero-AI)'
-                : `${activeSavedProvider?.display_name || llmCfg?.provider || '—'} · ${selectedModel || activeSavedProvider?.model || '(select model)'}`}
+              {IS_DEMO_MODE
+                ? 'Interactive Demo · Simulated RAG'
+                : effectiveProviderId === 'none'
+                  ? 'Evidence-only (Zero-AI)'
+                  : `${activeSavedProvider?.display_name || llmCfg?.provider || '—'} · ${selectedModel || activeSavedProvider?.model || '(select model)'}`}
             </div>
             <div className="mt-1.5 flex items-center gap-1.5">
               <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${privacyBadge.cls}`}>
@@ -755,27 +761,29 @@ export function ChatPage() {
                             {s.updated_at && <span>· {formatRelativeTime(s.updated_at)}</span>}
                           </div>
                         </button>
-                        <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingSessionId(s.id);
-                              setEditingTitle(s.title);
-                            }}
-                            className="rounded p-1 text-stone-400 hover:bg-stone-200 hover:text-stone-700"
-                            title="Rename session"
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteMutation.mutate(s.id)}
-                            className="rounded p-1 text-stone-400 hover:bg-rose-50 hover:text-rose-700"
-                            title="Delete session"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
+                        {!IS_DEMO_MODE && (
+                          <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingSessionId(s.id);
+                                setEditingTitle(s.title);
+                              }}
+                              className="rounded p-1 text-stone-400 hover:bg-stone-200 hover:text-stone-700"
+                              title="Rename session"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteMutation.mutate(s.id)}
+                              className="rounded p-1 text-stone-400 hover:bg-rose-50 hover:text-rose-700"
+                              title="Delete session"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -803,6 +811,18 @@ export function ChatPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             {/* In-Chat Model Switcher Pill */}
+            {IS_DEMO_MODE ? (
+              <div
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs"
+                title="Simulated grounded archive chat in the static web demo. Download LifeScribe Atlas to connect Ollama, LM Studio, or cloud models."
+              >
+                <Cpu className="h-3.5 w-3.5 text-teal-700" />
+                <span className="font-medium text-stone-800">Interactive Demo</span>
+                <span className="text-stone-300">/</span>
+                <span className="font-mono text-[11px] text-stone-600">Simulated Local RAG</span>
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              </div>
+            ) : (
             <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs">
               <Cpu className="h-3.5 w-3.5 text-teal-700" />
               <select
@@ -873,6 +893,7 @@ export function ChatPage() {
                 </>
               )}
             </div>
+            )}
 
             {/* Scope Toggle Button */}
             <button

@@ -216,7 +216,7 @@ export function OverviewPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
             >
               <FolderSync className="h-3.5 w-3.5 text-stone-500" />
-              Import Data
+              {IS_DEMO_MODE ? 'Data Sources' : 'Import Data'}
             </Link>
             <Link
               to="/reader"

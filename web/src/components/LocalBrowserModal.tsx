@@ -148,13 +148,13 @@ export function LocalBrowserModal({
         {/* Body: Left Drives/Shortcuts + Right Directory Contents */}
         <div className="flex min-h-0 flex-1">
           <aside className="hidden w-44 shrink-0 space-y-4 overflow-y-auto border-r border-stone-200 bg-stone-50/40 p-3 text-xs sm:block">
-            {(data?.shortcuts.length || 0) > 0 && (
+            {(data?.shortcuts?.length || 0) > 0 && (
               <div>
                 <div className="mb-1 flex items-center gap-1 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
                   <Star className="h-3 w-3" /> Quick Access
                 </div>
                 <div className="space-y-0.5">
-                  {data!.shortcuts.map((sc) => (
+                  {(data?.shortcuts || []).map((sc) => (
                     <button
                       key={sc.path}
                       type="button"
@@ -173,13 +173,13 @@ export function LocalBrowserModal({
               </div>
             )}
 
-            {(data?.drives.length || 0) > 0 && (
+            {(data?.drives?.length || 0) > 0 && (
               <div>
                 <div className="mb-1 flex items-center gap-1 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
                   <HardDrive className="h-3 w-3" /> Drives
                 </div>
                 <div className="space-y-0.5">
-                  {data!.drives.map((dr) => (
+                  {(data?.drives || []).map((dr) => (
                     <button
                       key={dr.path}
                       type="button"

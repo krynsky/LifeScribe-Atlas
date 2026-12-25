@@ -35,6 +35,7 @@ import {
 import {
   api,
   buildExplorerUrl,
+  IS_DEMO_MODE,
   type GenealogyFamily,
   type GenealogyIndividual,
   type GenealogyMilestone,
@@ -1418,7 +1419,7 @@ export function FamilyTreePage() {
                             Map
                           </Link>
                         </>
-                      ) : (
+                      ) : !IS_DEMO_MODE ? (
                         <button
                           type="button"
                           onClick={() => setLinkOpen((v) => !v)}
@@ -1427,7 +1428,7 @@ export function FamilyTreePage() {
                           <Link2 className="h-3.5 w-3.5" />
                           Link to Existing Person
                         </button>
-                      )}
+                      ) : null}
                       <Link
                         to={`/chat?q=${encodeURIComponent(`Tell me what my archive has about ${displayCardName(selectedInd)} (${selectedInd.kinship_label || 'family member'}).`)}&from=family${selectedInd.person_id ? `&person_id=${encodeURIComponent(selectedInd.person_id)}` : ''}`}
                         className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
@@ -1443,7 +1444,7 @@ export function FamilyTreePage() {
                         <Compass className="h-3.5 w-3.5 text-stone-500" />
                         Center Tree
                       </button>
-                      {selectedInd.person_id && selectedInd.kinship_category !== 'self' && (
+                      {!IS_DEMO_MODE && selectedInd.person_id && selectedInd.kinship_category !== 'self' && (
                         <button
                           type="button"
                           disabled={linkMutation.isPending}
@@ -1461,7 +1462,7 @@ export function FamilyTreePage() {
                       )}
                     </div>
 
-                    {linkOpen && (
+                    {!IS_DEMO_MODE && linkOpen && (
                       <div className="mt-2 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-3">
                         <input
                           type="text"

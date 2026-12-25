@@ -25,7 +25,7 @@ import {
   parseEmailContent,
   type ParsedChatMessage,
 } from '../lib/readerParser';
-import { itemAudioUrl, itemMediaUrl, itemOriginalUrl, itemThumbnailUrl } from '../lib/mediaUrls';
+import { IS_DEMO_MODE, itemAudioUrl, itemMediaUrl, itemOriginalUrl, itemThumbnailUrl } from '../lib/mediaUrls';
 
 export type ChatViewMode = 'slack' | 'irc' | 'raw';
 
@@ -482,7 +482,7 @@ export function ReaderContent({
                 </span>
               )}
             </div>
-            {isAvailable && (
+            {isAvailable && (!IS_DEMO_MODE || !isVideoItem) && (
               <a
                 href={origUrl}
                 target="_blank"

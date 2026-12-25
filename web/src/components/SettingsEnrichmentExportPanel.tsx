@@ -12,6 +12,7 @@ import {
   Server,
 } from 'lucide-react';
 import { api, type EnrichmentConfig } from '../api/client';
+import { IS_DEMO_MODE } from '../lib/mediaUrls';
 import { LocalBrowserModal } from './LocalBrowserModal';
 
 export function SettingsEnrichmentExportPanel({ domains }: { domains: string[] }) {
@@ -146,7 +147,7 @@ export function SettingsEnrichmentExportPanel({ domains }: { domains: string[] }
           </div>
         </div>
 
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <fieldset disabled={IS_DEMO_MODE} className="mt-4 grid gap-4 md:grid-cols-2 disabled:opacity-80">
           {/* Whisper Column */}
           <div className="space-y-3 rounded-xl border border-stone-200 bg-stone-50/60 p-4 text-xs">
             <div className="flex items-center justify-between">
@@ -242,17 +243,19 @@ export function SettingsEnrichmentExportPanel({ domains }: { domains: string[] }
 
             <div className="text-[11px] text-stone-500">{enrich?.capabilities.transcription_status}</div>
 
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => transcribeMutation.mutate()}
-                disabled={transcribeMutation.isPending || whisperProvider === 'none'}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-45"
-              >
-                <AudioLines className="h-3.5 w-3.5" />
-                Transcribe Pending ({enrich?.counts.untranscribed_media ?? 0})
-              </button>
-            </div>
+            {!IS_DEMO_MODE && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => transcribeMutation.mutate()}
+                  disabled={transcribeMutation.isPending || whisperProvider === 'none'}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-45"
+                >
+                  <AudioLines className="h-3.5 w-3.5" />
+                  Transcribe Pending ({enrich?.counts.untranscribed_media ?? 0})
+                </button>
+              </div>
+            )}
           </div>
 
           {/* OCR Column */}
@@ -302,53 +305,57 @@ export function SettingsEnrichmentExportPanel({ domains }: { domains: string[] }
               {enrich?.capabilities.ocr_status}. Standalone image OCR (JPG/PNG/WebP/TIFF screenshots &amp; receipts) works whenever Tesseract is on PATH.
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => ocrMutation.mutate('pdfs')}
-                disabled={ocrMutation.isPending || !enrich?.capabilities.ocr_ready}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-45"
-              >
-                <FileScan className="h-3.5 w-3.5" />
-                Run PDF OCR ({enrich?.counts.pdfs_needing_ocr ?? 0})
-              </button>
-              <button
-                type="button"
-                onClick={() => ocrMutation.mutate('images')}
-                disabled={ocrMutation.isPending || !enrich?.capabilities.image_ocr_ready}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-45"
-              >
-                <FileScan className="h-3.5 w-3.5" />
-                Run Image OCR ({enrich?.counts.images_without_ocr ?? 0})
-              </button>
-            </div>
+            {!IS_DEMO_MODE && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => ocrMutation.mutate('pdfs')}
+                  disabled={ocrMutation.isPending || !enrich?.capabilities.ocr_ready}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-45"
+                >
+                  <FileScan className="h-3.5 w-3.5" />
+                  Run PDF OCR ({enrich?.counts.pdfs_needing_ocr ?? 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => ocrMutation.mutate('images')}
+                  disabled={ocrMutation.isPending || !enrich?.capabilities.image_ocr_ready}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-45"
+                >
+                  <FileScan className="h-3.5 w-3.5" />
+                  Run Image OCR ({enrich?.counts.images_without_ocr ?? 0})
+                </button>
+              </div>
+            )}
           </div>
-        </div>
+        </fieldset>
 
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => saveConfigMutation.mutate()}
-            disabled={saveConfigMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-medium text-white hover:bg-stone-800 disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            Save Enrichment Config
-          </button>
+        {!IS_DEMO_MODE && (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => saveConfigMutation.mutate()}
+              disabled={saveConfigMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-medium text-white hover:bg-stone-800 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              Save Enrichment Config
+            </button>
 
-          {enrichNotice && (
-            <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              {enrichNotice}
-            </span>
-          )}
-          {(saveConfigMutation.error || transcribeMutation.error || ocrMutation.error) && (
-            <span className="inline-flex items-center gap-1 text-xs text-rose-700">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              {((saveConfigMutation.error || transcribeMutation.error || ocrMutation.error) as Error).message}
-            </span>
-          )}
-        </div>
+            {enrichNotice && (
+              <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {enrichNotice}
+              </span>
+            )}
+            {(saveConfigMutation.error || transcribeMutation.error || ocrMutation.error) && (
+              <span className="inline-flex items-center gap-1 text-xs text-rose-700">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {((saveConfigMutation.error || transcribeMutation.error || ocrMutation.error) as Error).message}
+              </span>
+            )}
+          </div>
+        )}
 
         {enrich?.recent_jobs && enrich.recent_jobs.length > 0 && (
           <div className="mt-4 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs">
@@ -382,7 +389,7 @@ export function SettingsEnrichmentExportPanel({ domains }: { domains: string[] }
           Generate clean Markdown notes with YAML frontmatter, wiki-links, and a Map of Content (<code className="font-mono">_LifeScribe_Index.md</code>) in a separate folder — never modifies your original vault files.
         </p>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+        <fieldset disabled={IS_DEMO_MODE} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs disabled:opacity-80">
           <div className="sm:col-span-2 lg:col-span-4">
             <label className="font-medium text-stone-700">Target Export Folder (separate from indexed sources)</label>
             <div className="mt-1 flex gap-2">
@@ -391,16 +398,18 @@ export function SettingsEnrichmentExportPanel({ domains }: { domains: string[] }
                 value={exportDir}
                 onChange={(e) => setExportDir(e.target.value)}
                 placeholder="e.g. D:\My Data\Obsidian LifeScribe Export"
-                className="flex-1 rounded-xl border border-stone-300 bg-stone-50/40 px-3 py-2 font-mono text-xs"
+                className="flex-1 rounded-xl border border-stone-300 bg-stone-50/40 px-3 py-2 font-mono text-xs disabled:bg-stone-100"
               />
-              <button
-                type="button"
-                onClick={() => setExportBrowseOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                Browse…
-              </button>
+              {!IS_DEMO_MODE && (
+                <button
+                  type="button"
+                  onClick={() => setExportBrowseOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Browse…
+                </button>
+              )}
             </div>
           </div>
 
@@ -460,30 +469,36 @@ export function SettingsEnrichmentExportPanel({ domains }: { domains: string[] }
               Include restricted privacy items
             </label>
           </div>
-        </div>
+        </fieldset>
 
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={!exportDir.trim() || obsidianMutation.isPending}
-            onClick={() => {
-              setExportNotice(null);
-              obsidianMutation.mutate();
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-45"
-          >
-            <FolderOutput className="h-3.5 w-3.5" />
-            {obsidianMutation.isPending ? 'Exporting…' : 'Export to Obsidian Markdown'}
-          </button>
+        {!IS_DEMO_MODE ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={!exportDir.trim() || obsidianMutation.isPending}
+              onClick={() => {
+                setExportNotice(null);
+                obsidianMutation.mutate();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-45"
+            >
+              <FolderOutput className="h-3.5 w-3.5" />
+              {obsidianMutation.isPending ? 'Exporting…' : 'Export to Obsidian Markdown'}
+            </button>
 
-          <a
-            href={jsonUrl}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Download Portable Archive JSON
-          </a>
-        </div>
+            <a
+              href={jsonUrl}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download Portable Archive JSON
+            </a>
+          </div>
+        ) : (
+          <p className="mt-3 text-xs text-stone-500">
+            Obsidian Markdown and Portable JSON exports run locally when LifeScribe Atlas is installed on your computer.
+          </p>
+        )}
 
         {exportNotice && (
           <div className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
@@ -517,14 +532,16 @@ export function SettingsEnrichmentExportPanel({ domains }: { domains: string[] }
         </div>
       </section>
 
-      <LocalBrowserModal
-        open={exportBrowseOpen}
-        initialPath={exportDir}
-        foldersOnly
-        title="Choose One-Way Obsidian Export Folder"
-        onSelect={(picked) => setExportDir(picked)}
-        onClose={() => setExportBrowseOpen(false)}
-      />
+      {!IS_DEMO_MODE && (
+        <LocalBrowserModal
+          open={exportBrowseOpen}
+          initialPath={exportDir}
+          foldersOnly
+          title="Choose One-Way Obsidian Export Folder"
+          onSelect={(picked) => setExportDir(picked)}
+          onClose={() => setExportBrowseOpen(false)}
+        />
+      )}
     </div>
   );
 }

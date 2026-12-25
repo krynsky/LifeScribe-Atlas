@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { api, formatBytes } from '../api/client';
 import { IS_DEMO_MODE } from '../lib/mediaUrls';
+import { DemoReadOnlyBanner } from '../components/DemoReadOnlyBanner';
 import { LocalBrowserModal } from '../components/LocalBrowserModal';
 import { SettingsAIPanel } from '../components/SettingsAIPanel';
 import { SettingsDomainsPanel } from '../components/SettingsDomainsPanel';
@@ -452,6 +453,8 @@ export function SettingsPage() {
       </div>
 
       {/* TAB 0: ARCHIVE SUBJECT PROFILE */}
+      <DemoReadOnlyBanner message="Interactive Web Demo — explore how LifeScribe Atlas is configured. Editing profile details, storage, domains, AI providers, or exports is disabled." />
+
       {activeTab === 'profile' && <SettingsProfilePanel />}
 
       {/* TAB 2: 2-LEVEL LIFE DOMAINS */}
@@ -565,6 +568,7 @@ export function SettingsPage() {
                   </div>
                 )}
 
+                {!IS_DEMO_MODE && (
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="rounded-xl border border-stone-200 p-4 text-xs">
                     <div className="flex items-center gap-1.5 font-semibold text-stone-900">
@@ -650,6 +654,7 @@ export function SettingsPage() {
                     </form>
                   </div>
                 </div>
+                )}
               </div>
             )}
           </section>
@@ -657,7 +662,7 @@ export function SettingsPage() {
           <div className="grid gap-6 md:grid-cols-2">
             <section className="rounded-2xl border border-stone-200 bg-white p-5 text-xs shadow-xs">
               <div className="mb-3 text-sm font-semibold text-stone-900">Indexing & Extraction Preferences</div>
-              <div className="space-y-3">
+              <fieldset disabled={IS_DEMO_MODE} className="space-y-3 disabled:opacity-80">
                 <label className="flex items-center justify-between gap-3">
                   <span>Generate lightweight JPEG thumbnails (max 600px) for photos</span>
                   <input type="checkbox" checked={genThumbs} onChange={(e) => setGenThumbs(e.target.checked)} />
@@ -675,7 +680,7 @@ export function SettingsPage() {
                   <select
                     value={defaultPrivacy}
                     onChange={(e) => setDefaultPrivacy(e.target.value)}
-                    className="rounded-lg border border-stone-300 px-2.5 py-1"
+                    className="rounded-lg border border-stone-300 px-2.5 py-1 disabled:bg-stone-100"
                   >
                     <option value="private">private</option>
                     <option value="shareable">shareable</option>
@@ -708,7 +713,7 @@ export function SettingsPage() {
                       <select
                         value={defaultDeletePolicy}
                         onChange={(e) => setDefaultDeletePolicy(e.target.value as 'auto_delete' | 'keep_missing')}
-                        className="rounded-lg border border-stone-300 px-2.5 py-1"
+                        className="rounded-lg border border-stone-300 px-2.5 py-1 disabled:bg-stone-100"
                       >
                         <option value="auto_delete">Auto-delete imported data</option>
                         <option value="keep_missing">Keep as Missing</option>
@@ -723,7 +728,7 @@ export function SettingsPage() {
                         step={0.5}
                         value={watchDebounceSeconds}
                         onChange={(e) => setWatchDebounceSeconds(Number(e.target.value) || 2.5)}
-                        className="w-20 rounded-lg border border-stone-300 px-2 py-1 text-right font-mono"
+                        className="w-20 rounded-lg border border-stone-300 px-2 py-1 text-right font-mono disabled:bg-stone-100"
                       />
                     </div>
                     <div className="flex items-center justify-between gap-3">
@@ -735,23 +740,25 @@ export function SettingsPage() {
                         step={10}
                         value={massDeleteGuard}
                         onChange={(e) => setMassDeleteGuard(Math.max(0, Number(e.target.value) || 0))}
-                        className="w-20 rounded-lg border border-stone-300 px-2 py-1 text-right font-mono"
+                        className="w-20 rounded-lg border border-stone-300 px-2 py-1 text-right font-mono disabled:bg-stone-100"
                       />
                     </div>
                   </div>
                 </div>
-              </div>
-              <div className="mt-4 flex items-center justify-between">
-                {prefsSaved ? <span className="text-emerald-700">Preferences saved.</span> : <span />}
-                <button
-                  type="button"
-                  onClick={() => saveSettingsMutation.mutate()}
-                  disabled={saveSettingsMutation.isPending}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 font-medium text-white hover:bg-teal-800"
-                >
-                  <Save className="h-3.5 w-3.5" /> Save Preferences
-                </button>
-              </div>
+              </fieldset>
+              {!IS_DEMO_MODE && (
+                <div className="mt-4 flex items-center justify-between">
+                  {prefsSaved ? <span className="text-emerald-700">Preferences saved.</span> : <span />}
+                  <button
+                    type="button"
+                    onClick={() => saveSettingsMutation.mutate()}
+                    disabled={saveSettingsMutation.isPending}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 font-medium text-white hover:bg-teal-800"
+                  >
+                    <Save className="h-3.5 w-3.5" /> Save Preferences
+                  </button>
+                </div>
+              )}
             </section>
 
             <section className="rounded-2xl border border-stone-200 bg-white p-5 text-xs shadow-xs">

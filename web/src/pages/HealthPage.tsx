@@ -12,9 +12,10 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
-import { api, buildExplorerUrl, formatBytes, type AnalyticsFilterParams } from '../api/client';
+import { api, buildExplorerUrl, formatBytes, IS_DEMO_MODE, type AnalyticsFilterParams } from '../api/client';
 import { AnalyticsFilterBar } from '../components/AnalyticsFilterBar';
 import { AvailabilityBadge, DomainBadge } from '../components/Badges';
+import { DemoReadOnlyBanner } from '../components/DemoReadOnlyBanner';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { formatContentType } from '../lib/labels';
 
@@ -92,6 +93,8 @@ export function HealthPage() {
           Saved Classification Rules
         </Link>
       </div>
+
+      <DemoReadOnlyBanner section="Data audit & coverage" />
 
       <AnalyticsFilterBar filters={filters} onChange={setFilters} />
 
@@ -239,7 +242,7 @@ export function HealthPage() {
                 <div className="text-xs text-stone-600">
                   Offline items belong to disconnected drives/folders and are never purged automatically.
                 </div>
-                {(kpis?.missing_count ?? 0) > 0 && (
+                {!IS_DEMO_MODE && (kpis?.missing_count ?? 0) > 0 && (
                   <button
                     type="button"
                     disabled={purgeMissingMutation.isPending}
@@ -302,7 +305,7 @@ export function HealthPage() {
                               >
                                 Inspect
                               </button>
-                              {it.availability === 'missing' && (
+                              {!IS_DEMO_MODE && it.availability === 'missing' && (
                                 <button
                                   type="button"
                                   disabled={purgeMissingMutation.isPending}
@@ -401,23 +404,27 @@ export function HealthPage() {
                   Unclassified & Misc Items ({data?.unclassified_items.length ?? 0})
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={triageDomain}
-                    onChange={(e) => setTriageDomain(e.target.value)}
-                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1"
-                  >
-                    {canonicalDomains.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={selectedTriage.length === 0 || bulkMutation.isPending}
-                    onClick={() => bulkMutation.mutate()}
-                    className="rounded-lg bg-teal-700 px-3 py-1 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-                  >
-                    Assign {selectedTriage.length} selected
-                  </button>
+                  {!IS_DEMO_MODE && (
+                    <>
+                      <select
+                        value={triageDomain}
+                        onChange={(e) => setTriageDomain(e.target.value)}
+                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1"
+                      >
+                        {canonicalDomains.map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={selectedTriage.length === 0 || bulkMutation.isPending}
+                        onClick={() => bulkMutation.mutate()}
+                        className="rounded-lg bg-teal-700 px-3 py-1 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                      >
+                        Assign {selectedTriage.length} selected
+                      </button>
+                    </>
+                  )}
                   <Link
                     to="/rules"
                     className="rounded-lg border border-stone-300 px-2.5 py-1 text-stone-700 hover:bg-stone-50"
@@ -440,22 +447,24 @@ export function HealthPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-stone-200 bg-stone-50 text-[11px] uppercase text-stone-500">
                       <tr>
-                        <th className="w-8 px-3 py-2">
-                          <input
-                            type="checkbox"
-                            checked={
-                              data!.unclassified_items.length > 0 &&
-                              data!.unclassified_items.every((i) => selectedTriage.includes(i.id))
-                            }
-                            onChange={() =>
-                              setSelectedTriage(
+                        {!IS_DEMO_MODE && (
+                          <th className="w-8 px-3 py-2">
+                            <input
+                              type="checkbox"
+                              checked={
+                                data!.unclassified_items.length > 0 &&
                                 data!.unclassified_items.every((i) => selectedTriage.includes(i.id))
-                                  ? []
-                                  : data!.unclassified_items.map((i) => i.id),
-                              )
-                            }
-                          />
-                        </th>
+                              }
+                              onChange={() =>
+                                setSelectedTriage(
+                                  data!.unclassified_items.every((i) => selectedTriage.includes(i.id))
+                                    ? []
+                                    : data!.unclassified_items.map((i) => i.id),
+                                )
+                              }
+                            />
+                          </th>
+                        )}
                         <th className="px-3 py-2">Title & Path</th>
                         <th className="px-3 py-2">Current</th>
                         <th className="px-3 py-2">Type</th>
@@ -465,17 +474,19 @@ export function HealthPage() {
                     <tbody className="divide-y divide-stone-100">
                       {data!.unclassified_items.map((it) => (
                         <tr key={it.id} className="hover:bg-stone-50/70">
-                          <td className="px-3 py-2">
-                            <input
-                              type="checkbox"
-                              checked={selectedTriage.includes(it.id)}
-                              onChange={() =>
-                                setSelectedTriage((prev) =>
-                                  prev.includes(it.id) ? prev.filter((x) => x !== it.id) : [...prev, it.id],
-                                )
-                              }
-                            />
-                          </td>
+                          {!IS_DEMO_MODE && (
+                            <td className="px-3 py-2">
+                              <input
+                                type="checkbox"
+                                checked={selectedTriage.includes(it.id)}
+                                onChange={() =>
+                                  setSelectedTriage((prev) =>
+                                    prev.includes(it.id) ? prev.filter((x) => x !== it.id) : [...prev, it.id],
+                                  )
+                                }
+                              />
+                            </td>
+                          )}
                           <td className="max-w-md px-3 py-2">
                             <div className="truncate font-medium text-stone-900">{it.title}</div>
                             <div className="truncate font-mono text-[11px] text-stone-400">{it.canonical_path}</div>
