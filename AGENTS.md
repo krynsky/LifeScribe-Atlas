@@ -14,6 +14,14 @@ This file captures project-level build workflows, architecture rules, and produc
   - Remind the user to restart the running `start.ps1` / `run.py` server if Python backend code changed, since `run.py` does not hot-reload.
 - **Database migrations**:
   - Add new SQLite migrations to `backend/src/lifescribe/db/migrations/` using the next sequential numeric prefix (e.g. `012_...sql`). `Database.run_migrations()` applies them automatically on startup.
+- **Git & GitHub Workflow (Active Public Repo)**:
+  - Remote: `origin` (`https://github.com/krynsky/LifeScribe-Atlas.git`, branch `main`).
+  - **Proactively prompt to commit & push**: After completing a cohesive, verified feature, fix, or refactor (tests passing + `web/dist` rebuilt), let the user know it's a good checkpoint to commit and push.
+  - **Keep commits clean & atomic**: Check `git status` before staging; never mix unrelated modified files from other tasks/agents into the same commit. Use clear Conventional Commit messages (e.g., `feat(scope): ...`, `fix(scope): ...`).
+  - **Never push unverified code**: Run relevant `pytest` tests and `npm run build` before committing. Never commit secrets, personal `.env` files, or local database/archive data.
+  - **Versioning & Releases**: Keep `pyproject.toml`, `backend/src/lifescribe/__init__.py`, and `web/package.json` in sync when bumping versions. Do not bump on every commit—batch related work and cut a tagged release (`v0.x.y`) at logical milestones.
+  - **Multi-agent hygiene**: Keep the working tree clean before handing off to another agent, or isolate parallel work on a short-lived feature branch.
+  - **Demo auto-sync**: Note that pushing demo-relevant commits on `main` triggers the local `[demo-sync]` hook, which rebuilds and deploys `/atlas/demo` to `LifeScribe` `master` (Vercel).
 
 ---
 
@@ -26,6 +34,12 @@ This file captures project-level build workflows, architecture rules, and produc
 
 ## 3. Core Data Model, Identity & Taxonomy Decisions
 
+- **Unified 3-Level Type Taxonomy (Single Source of Truth)**:
+  - Maintain one consistent 3-level hierarchy across Dashboard, Timeline, Year Review, Reader, and Sources:
+    1. **Type Categories** (6 non-overlapping rollups in `TYPE_CATEGORIES` in `web/src/lib/labels.ts` and `TIMELINE_BUCKETS` in `backend/src/lifescribe/db/repositories/analytics.py`): `Communications`, `Social, Blogs & Web`, `Documents & Notes`, `Photos, Videos & Audio`, `Life Records`, `Other`.
+    2. **Content Types** (22 canonical atomic types in `CONTENT_TYPES` / `formatContentType()` / `formatContentTypePlural()`).
+    3. **Source Platforms** (`formatSourcePlatform()`, e.g., `Instagram`, `Facebook`, `Twitter / X`, `WordPress`, `Outlook`).
+  - Never introduce ad-hoc duplicate type/category label maps in individual pages.
 - **Life Domains are flat (single-level) top-level pillars only**:
   - Do not reintroduce subdomains or treat `life_domains.parent_id` as active; hierarchical organization lives in **Tags & Vocabulary** (`concepts`), not Life Domains.
 - **Canonical People (`people` / `item_people`) vs. Tags (`concepts`)**:
