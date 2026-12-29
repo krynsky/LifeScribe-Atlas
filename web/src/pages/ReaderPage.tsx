@@ -52,13 +52,15 @@ import {
   formatExtractionStatus,
   formatPrivacyLabel,
   formatSourcePlatform,
+  getTypeCategory,
+  TYPE_CATEGORIES,
 } from '../lib/labels';
 import { shiftIsoDate } from '../lib/mapLayers';
 import { cleanPreviewText, formatShortDate, getContentTypeBadge } from '../lib/readerParser';
 import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 type BrowseMode = 'all' | 'person';
-type DateFilterMode = 'all' | 'day' | 'range';
+type DateFilterMode = 'all' | 'year' | 'day' | 'range';
 type FeedViewMode = 'feed' | 'compact' | 'grid';
 type SearchMode = 'lexical' | 'hybrid';
 
@@ -86,32 +88,33 @@ const ALL_READABLE_TYPES = [
 
 const READABLE_CONTENT_SET = new Set(ALL_READABLE_TYPES.split(','));
 
-const TYPE_PILLS: { id: string; label: string; contentTypes: string }[] = [
-  { id: 'all', label: 'All Types', contentTypes: '' },
-  { id: 'audio', label: 'Audio', contentTypes: 'audio' },
-  { id: 'bookmarks', label: 'Bookmarks & Web', contentTypes: 'bookmark,web_archive' },
-  { id: 'calls', label: 'Calls & Voicemails', contentTypes: 'call_log,voicemail' },
-  { id: 'chat', label: 'Chats', contentTypes: 'chat_log' },
-  { id: 'email', label: 'Emails', contentTypes: 'email' },
-  { id: 'finance', label: 'Finance', contentTypes: 'financial_record' },
-  { id: 'genealogy', label: 'Genealogy', contentTypes: 'genealogy' },
-  { id: 'health', label: 'Health', contentTypes: 'health_record' },
-  { id: 'media', label: 'Photos & Videos', contentTypes: 'photo,video' },
-  { id: 'posts', label: 'Posts & Notes', contentTypes: 'blog_post,note,document,transcript' },
-  { id: 'sheets', label: 'Spreadsheets & Decks', contentTypes: 'spreadsheet,presentation' },
-  { id: 'social', label: 'Social Media', contentTypes: 'social_post' },
-  { id: 'sms', label: 'Texts', contentTypes: 'sms_log' },
-];
+const LEGACY_TYPE_TO_CONTENT_TYPE: Record<string, string> = {
+  audio: 'audio',
+  chat: 'chat_log',
+  email: 'email',
+  finance: 'financial_record',
+  genealogy: 'genealogy',
+  health: 'health_record',
+  social: 'social_post',
+  sms: 'sms_log',
+};
+
+const LEGACY_TYPE_TO_CATEGORY: Record<string, string> = {
+  bookmarks: 'social_web',
+  calls: 'communications',
+  posts: 'documents_notes',
+  sheets: 'documents_notes',
+};
 
 const PERSON_TYPE_PILLS: { id: string; label: string; contentTypes: string; mediaOnly?: boolean }[] = [
   { id: 'all', label: 'All Types', contentTypes: '' },
-  { id: 'calls', label: 'Calls & Voicemails', contentTypes: 'call_log,voicemail' },
-  { id: 'chat', label: 'Chats', contentTypes: 'chat_log' },
   { id: 'email', label: 'Emails', contentTypes: 'email' },
+  { id: 'chat', label: 'Chat Logs', contentTypes: 'chat_log' },
+  { id: 'sms', label: 'SMS Logs', contentTypes: 'sms_log' },
+  { id: 'calls', label: 'Calls & Voicemails', contentTypes: 'call_log,voicemail' },
   { id: 'media', label: 'Photos & Videos', contentTypes: 'photo,video', mediaOnly: true },
-  { id: 'posts', label: 'Posts & Notes', contentTypes: 'blog_post,note,document,transcript' },
-  { id: 'social', label: 'Social Media', contentTypes: 'social_post' },
-  { id: 'sms', label: 'Texts', contentTypes: 'sms_log' },
+  { id: 'social', label: 'Social Posts', contentTypes: 'social_post' },
+  { id: 'documents_notes', label: 'Documents & Notes', contentTypes: 'document,note,spreadsheet,presentation,transcript' },
 ];
 
 const SOCIAL_PLATFORM_KEYS = [
@@ -228,9 +231,16 @@ export function ReaderPage() {
   const initialDate = searchParams.get('date') || '';
   const initialFrom = searchParams.get('date_from') || '';
   const initialTo = searchParams.get('date_to') || '';
+  const initialYearFrom = searchParams.get('year_from') || searchParams.get('year') || '';
+  const initialYearTo = searchParams.get('year_to') || searchParams.get('year') || '';
+  const initialSingleYear =
+    !initialFrom && !initialDate && initialYearFrom && initialYearFrom === initialYearTo && /^\d{4}$/.test(initialYearFrom)
+      ? initialYearFrom
+      : '';
   const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>(
-    initialFrom ? 'range' : initialDate ? 'day' : 'all',
+    initialFrom ? 'range' : initialDate ? 'day' : initialSingleYear ? 'year' : 'all',
   );
+  const [selectedYear, setSelectedYear] = useState<string>(initialSingleYear);
   const [selectedDay, setSelectedDay] = useState<string>(initialDate);
   const [dateFrom, setDateFrom] = useState<string>(initialFrom);
   const [dateTo, setDateTo] = useState<string>(initialTo || initialFrom);
@@ -247,7 +257,11 @@ export function ReaderPage() {
       : dateFilterMode === 'range'
         ? dateTo || dateFrom || undefined
         : undefined;
-  const hasDateFilter = Boolean(activeDateFrom || activeDateTo);
+  const personDateFrom =
+    dateFilterMode === 'year' && selectedYear ? `${selectedYear}-01-01` : activeDateFrom;
+  const personDateTo =
+    dateFilterMode === 'year' && selectedYear ? `${selectedYear}-12-31` : activeDateTo;
+  const hasDateFilter = Boolean(activeDateFrom || activeDateTo || (dateFilterMode === 'year' && selectedYear));
 
   // All Items (Explorer + Reader) filters
   const [facetsOpen, setFacetsOpen] = useState(true);
@@ -259,10 +273,17 @@ export function ReaderPage() {
     searchParams.get('search_mode') === 'hybrid' ? 'hybrid' : 'lexical',
   );
 
+  const rawTypeParam = searchParams.get('type') || '';
+  const initialCategoryId = getTypeCategory(rawTypeParam)
+    ? rawTypeParam
+    : LEGACY_TYPE_TO_CATEGORY[rawTypeParam] || 'all';
+  const initialFacetContentType =
+    searchParams.get('content_type') || LEGACY_TYPE_TO_CONTENT_TYPE[rawTypeParam] || '';
+
   const [searchInput, setSearchInput] = useState(searchParams.get('q') || '');
   const [debouncedQ, setDebouncedQ] = useState(searchParams.get('q') || '');
-  const [activeTypeId, setActiveTypeId] = useState<string>(searchParams.get('type') || 'all');
-  const [facetContentType, setFacetContentType] = useState<string>(searchParams.get('content_type') || '');
+  const [activeTypeId, setActiveTypeId] = useState<string>(initialCategoryId);
+  const [facetContentType, setFacetContentType] = useState<string>(initialFacetContentType);
   const [platform, setPlatform] = useState<string>(searchParams.get('source_platform') || '');
   const [sourceId, setSourceId] = useState<string>(searchParams.get('source_id') || '');
   const [domain, setDomain] = useState<string>(searchParams.get('domain') || '');
@@ -401,8 +422,12 @@ export function ReaderPage() {
     if (domain) next.set('domain', domain);
     if (country) next.set('country', country);
     if (city) next.set('city', city);
-    if (!hasDateFilter && yearFrom) next.set('year_from', yearFrom);
-    if (!hasDateFilter && yearTo) next.set('year_to', yearTo);
+    if (dateFilterMode === 'year' && selectedYear) {
+      next.set('year', selectedYear);
+    } else if (!hasDateFilter) {
+      if (yearFrom) next.set('year_from', yearFrom);
+      if (yearTo) next.set('year_to', yearTo);
+    }
     if (monthDay) next.set('month_day', monthDay);
     if (dateFilterMode === 'day' && selectedDay) next.set('date', selectedDay);
     if (dateFilterMode === 'range' && dateFrom) {
@@ -446,6 +471,7 @@ export function ReaderPage() {
     yearTo,
     monthDay,
     dateFilterMode,
+    selectedYear,
     selectedDay,
     dateFrom,
     dateTo,
@@ -493,7 +519,8 @@ export function ReaderPage() {
   );
 
   // Resolve content_type / content_types for All Items query
-  const activeTypePill = TYPE_PILLS.find((p) => p.id === activeTypeId) || TYPE_PILLS[0];
+  const activeCategory = getTypeCategory(activeTypeId);
+  const activeCategoryContentTypes = activeCategory ? activeCategory.contentTypes.join(',') : '';
   const effectiveSort = sort === 'relevance' && !debouncedQ ? 'date_desc' : sort;
 
   const sharedFilterParams = useMemo(
@@ -502,12 +529,22 @@ export function ReaderPage() {
       source_id: sourceId || undefined,
       domain: domain || undefined,
       content_type: facetContentType || undefined,
-      content_types: !facetContentType && activeTypePill.contentTypes ? activeTypePill.contentTypes : undefined,
+      content_types: !facetContentType && activeCategoryContentTypes ? activeCategoryContentTypes : undefined,
       source_platform: platform || undefined,
       country: country || undefined,
       city: city || undefined,
-      year_from: !hasDateFilter && yearFrom ? Number(yearFrom) : undefined,
-      year_to: !hasDateFilter && yearTo ? Number(yearTo) : undefined,
+      year_from:
+        dateFilterMode === 'year' && selectedYear
+          ? Number(selectedYear)
+          : !hasDateFilter && yearFrom
+            ? Number(yearFrom)
+            : undefined,
+      year_to:
+        dateFilterMode === 'year' && selectedYear
+          ? Number(selectedYear)
+          : !hasDateFilter && yearTo
+            ? Number(yearTo)
+            : undefined,
       date_from: activeDateFrom,
       date_to: activeDateTo,
       month_day: monthDay || undefined,
@@ -527,10 +564,12 @@ export function ReaderPage() {
       sourceId,
       domain,
       facetContentType,
-      activeTypePill.contentTypes,
+      activeCategoryContentTypes,
       platform,
       country,
       city,
+      dateFilterMode,
+      selectedYear,
       hasDateFilter,
       yearFrom,
       yearTo,
@@ -595,12 +634,12 @@ export function ReaderPage() {
 
   // People list for By Person mode (respects shared date filter, sort & relationship)
   const { data: peopleData, isLoading: peopleLoading } = useQuery({
-    queryKey: ['reader-people', debouncedPersonQ, activeDateFrom, activeDateTo, personListSort, personRelFilter],
+    queryKey: ['reader-people', debouncedPersonQ, personDateFrom, personDateTo, personListSort, personRelFilter],
     queryFn: () =>
       api.listPeople({
         q: debouncedPersonQ || undefined,
-        date_from: activeDateFrom,
-        date_to: activeDateTo,
+        date_from: personDateFrom,
+        date_to: personDateTo,
         relationship: personRelFilter || undefined,
         sort: personListSort,
         exclude_containers: true,
@@ -612,6 +651,13 @@ export function ReaderPage() {
   });
 
   const peopleList = peopleData?.people ?? [];
+
+  // Years available in the archive (newest first) for the top-bar Year selector
+  const availableYears = useMemo(() => {
+    return [...(globalFacets?.years || [])]
+      .filter((y) => /^\d{4}$/.test(String(y.value)))
+      .sort((a, b) => Number(b.value) - Number(a.value));
+  }, [globalFacets?.years]);
 
   // Social platforms present in archive
   const availableSocialPlatforms = useMemo(() => {
@@ -639,8 +685,8 @@ export function ReaderPage() {
         contentTypes: activePersonTypePill.contentTypes,
         sourcePlatform: activePersonPlatform,
         q: debouncedPersonHistoryQ,
-        dateFrom: activeDateFrom,
-        dateTo: activeDateTo,
+        dateFrom: personDateFrom,
+        dateTo: personDateTo,
         sort: personSort,
         offset: personHistoryOffset,
       },
@@ -653,8 +699,8 @@ export function ReaderPage() {
         tag_type: selectedPersonId ? undefined : 'person',
         content_types: activePersonTypePill.contentTypes || undefined,
         source_platform: activePersonPlatform,
-        date_from: activeDateFrom,
-        date_to: activeDateTo,
+        date_from: personDateFrom,
+        date_to: personDateTo,
         exclude_containers: true,
         has_text: activePersonTypePill.mediaOnly || personTypeId === 'all' ? false : true,
         include_preview: true,
@@ -719,11 +765,17 @@ export function ReaderPage() {
     day: string,
     from: string,
     to: string,
+    yr: string = selectedYear,
   ) => {
     params.delete('date');
     params.delete('date_from');
     params.delete('date_to');
-    if (mode === 'day' && day) {
+    params.delete('year');
+    params.delete('year_from');
+    params.delete('year_to');
+    if (mode === 'year' && yr) {
+      params.set('year', yr);
+    } else if (mode === 'day' && day) {
       params.set('date', day);
     } else if (mode === 'range' && from) {
       params.set('date_from', from);
@@ -739,27 +791,48 @@ export function ReaderPage() {
     return getTodayIso();
   };
 
-  const updateDateFilter = (nextMode: DateFilterMode, nextDay: string, nextFrom: string, nextTo: string) => {
+  const updateDateFilter = (
+    nextMode: DateFilterMode,
+    nextDay: string,
+    nextFrom: string,
+    nextTo: string,
+    nextYear: string = selectedYear,
+  ) => {
     setDateFilterMode(nextMode);
+    setSelectedYear(nextMode === 'year' ? nextYear : '');
     setSelectedDay(nextDay);
     setDateFrom(nextFrom);
     setDateTo(nextTo);
-    if (nextMode !== 'all') {
+    if (nextMode === 'year') {
+      setYearFrom(nextYear);
+      setYearTo(nextYear);
+      setMonthDay('');
+    } else {
       setYearFrom('');
       setYearTo('');
-      setMonthDay('');
+      if (nextMode !== 'all') {
+        setMonthDay('');
+      }
     }
     setOffset(0);
     setPersonHistoryOffset(0);
     if (browseMode === 'person') {
       const next = new URLSearchParams(searchParams);
-      applyDateParams(next, nextMode, nextDay, nextFrom, nextTo);
+      applyDateParams(next, nextMode, nextDay, nextFrom, nextTo, nextYear);
       setSearchParams(next, { replace: true });
     }
   };
 
+  const selectYearFilter = (yrStr: string) => {
+    if (!yrStr) {
+      updateDateFilter('all', selectedDay, dateFrom, dateTo, '');
+      return;
+    }
+    updateDateFilter('year', selectedDay, dateFrom, dateTo, yrStr);
+  };
+
   const clearDateFilter = () => {
-    updateDateFilter('all', selectedDay, dateFrom, dateTo);
+    updateDateFilter('all', selectedDay, dateFrom, dateTo, '');
   };
 
   const selectDateMode = (target: DateFilterMode) => {
@@ -767,14 +840,24 @@ export function ReaderPage() {
       clearDateFilter();
       return;
     }
+    if (target === 'year') {
+      const anchorYr =
+        selectedYear ||
+        (yearFrom && /^\d{4}$/.test(yearFrom) ? yearFrom : '') ||
+        (selectedDay ? selectedDay.slice(0, 4) : '') ||
+        (dateFrom ? dateFrom.slice(0, 4) : '') ||
+        (availableYears[0] ? String(availableYears[0].value) : String(new Date().getFullYear()));
+      selectYearFilter(anchorYr);
+      return;
+    }
     if (target === 'day') {
       const anchor = selectedDay || dateTo || dateFrom || getDefaultAnchorDate();
-      updateDateFilter('day', anchor, dateFrom, dateTo);
+      updateDateFilter('day', anchor, dateFrom, dateTo, '');
       return;
     }
     const anchor = dateTo || selectedDay || getDefaultAnchorDate();
     const start = dateFrom || shiftIsoDate(anchor, -6);
-    updateDateFilter('range', selectedDay, start, anchor);
+    updateDateFilter('range', selectedDay, start, anchor, '');
   };
 
   // Navigation actions
@@ -951,11 +1034,13 @@ export function ReaderPage() {
   if (excludeContainers) activeFilterPills.push({ label: 'Hide Containers', clear: () => { setExcludeContainers(false); setOffset(0); } });
   if (monthDay) activeFilterPills.push({ label: `On This Day (${monthDay})`, clear: () => { setMonthDay(''); setOffset(0); } });
   if (facetContentType) activeFilterPills.push({ label: `Type: ${formatContentType(facetContentType)}`, clear: () => { setFacetContentType(''); setOffset(0); } });
-  else if (activeTypeId !== 'all') activeFilterPills.push({ label: `Type: ${activeTypePill.label}`, clear: () => { setActiveTypeId('all'); setOffset(0); } });
+  else if (activeCategory) activeFilterPills.push({ label: `Category: ${activeCategory.label}`, clear: () => { setActiveTypeId('all'); setOffset(0); } });
   if (platform) activeFilterPills.push({ label: `Platform: ${formatSourcePlatform(platform)}`, clear: () => { setPlatform(''); setOffset(0); } });
   if (country) activeFilterPills.push({ label: `Country: ${country}`, clear: () => { setCountry(''); setOffset(0); } });
   if (city) activeFilterPills.push({ label: `City: ${city}`, clear: () => { setCity(''); setOffset(0); } });
-  if (!hasDateFilter && (yearFrom || yearTo)) {
+  if (dateFilterMode === 'year' && selectedYear) {
+    activeFilterPills.push({ label: `Year: ${selectedYear}`, clear: () => clearDateFilter() });
+  } else if (!hasDateFilter && (yearFrom || yearTo)) {
     const label = yearFrom === yearTo ? `Year: ${yearFrom}` : `Years: ${yearFrom || '…'}–${yearTo || '…'}`;
     activeFilterPills.push({ label, clear: () => { setYearFrom(''); setYearTo(''); setOffset(0); } });
   }
@@ -967,16 +1052,15 @@ export function ReaderPage() {
   if (conceptId) activeFilterPills.push({ label: `Tag: ${resolvedConceptLabel}`, clear: () => { setConceptId(''); setConceptLabel(''); setOffset(0); } });
 
   const sidebarFacetCount = [
-    sourceId,
     domain,
     unclassifiedOnly ? '1' : '',
     hasNotesOnly ? '1' : '',
     hasLocationOnly ? '1' : '',
     excludeContainers ? '1' : '',
     facetContentType,
+    platform,
     country,
     city,
-    !hasDateFilter ? yearFrom || yearTo : '',
     availability,
     extractionStatus,
     privacyLabel,
@@ -1071,7 +1155,11 @@ export function ReaderPage() {
   }, [domain, activeTypeId, facetContentType]);
 
   const activeSingleYear =
-    !hasDateFilter && yearFrom && yearFrom === yearTo && /^\d{4}$/.test(yearFrom) ? Number(yearFrom) : null;
+    dateFilterMode === 'year' && /^\d{4}$/.test(selectedYear)
+      ? Number(selectedYear)
+      : !hasDateFilter && yearFrom && yearFrom === yearTo && /^\d{4}$/.test(yearFrom)
+        ? Number(yearFrom)
+        : null;
 
   const visibleTopPeople = useMemo(() => {
     const raw = facets?.top_people || [];
@@ -1154,12 +1242,6 @@ export function ReaderPage() {
         onSelect={(v) => { setDomain(v === domain ? '' : v); setOffset(0); }}
       />
       <FacetGroup
-        title="Sources"
-        items={facets?.sources || []}
-        active={sourceId}
-        onSelect={(v) => { setSourceId(v === sourceId ? '' : v); setOffset(0); }}
-      />
-      <FacetGroup
         title="Content Types"
         items={(facets?.content_types || []).map((c) => ({ ...c, label: formatContentType(String(c.value)) }))}
         active={facetContentType}
@@ -1170,28 +1252,16 @@ export function ReaderPage() {
         }}
       />
       <FacetGroup
-        title="Countries"
-        items={facets?.countries || []}
-        active={country}
-        onSelect={(v) => { setCountry(v === country ? '' : v); setOffset(0); }}
-      />
-      <FacetGroup
-        title="Event Years"
-        items={facets?.years || []}
-        active={!hasDateFilter && yearFrom && yearFrom === yearTo ? yearFrom : ''}
-        onSelect={(v) => {
-          const same = !hasDateFilter && yearFrom === v && yearTo === v;
-          if (hasDateFilter) clearDateFilter();
-          setYearFrom(same ? '' : v);
-          setYearTo(same ? '' : v);
-          setOffset(0);
-        }}
-      />
-      <FacetGroup
         title="Source Platforms"
         items={(facets?.source_platforms || []).map((p) => ({ ...p, label: formatSourcePlatform(String(p.value)) }))}
         active={platform}
         onSelect={(v) => { setPlatform(v === platform ? '' : v); setOffset(0); }}
+      />
+      <FacetGroup
+        title="Countries"
+        items={facets?.countries || []}
+        active={country}
+        onSelect={(v) => { setCountry(v === country ? '' : v); setOffset(0); }}
       />
       {(facets?.privacy_labels?.length || 0) > 1 && (
         <FacetGroup
@@ -1748,6 +1818,15 @@ export function ReaderPage() {
               </button>
               <button
                 type="button"
+                onClick={() => selectDateMode('year')}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  dateFilterMode === 'year' ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'
+                }`}
+              >
+                Year
+              </button>
+              <button
+                type="button"
                 onClick={() => selectDateMode('day')}
                 className={`rounded-lg px-2.5 py-1 transition ${
                   dateFilterMode === 'day' ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'
@@ -1766,7 +1845,36 @@ export function ReaderPage() {
               </button>
             </div>
 
-            {dateFilterMode !== 'all' && (
+            {dateFilterMode === 'year' && (
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={selectedYear}
+                  onChange={(e) => selectYearFilter(e.target.value)}
+                  aria-label="Select year"
+                  className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-800 focus:border-teal-600 focus:outline-none"
+                >
+                  {selectedYear && !availableYears.some((y) => String(y.value) === selectedYear) && (
+                    <option value={selectedYear}>{selectedYear}</option>
+                  )}
+                  {availableYears.map((y) => (
+                    <option key={String(y.value)} value={String(y.value)}>
+                      {String(y.value)} ({y.count.toLocaleString()})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={clearDateFilter}
+                  className="rounded-lg border border-stone-200 bg-stone-50 p-1.5 text-stone-500 transition hover:bg-stone-100 hover:text-stone-800"
+                  title="Clear year filter (All Time)"
+                  aria-label="Clear year filter"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {(dateFilterMode === 'day' || dateFilterMode === 'range') && (
               <div className="flex items-center gap-1.5">
                 <CalendarDatePicker
                   mode={dateFilterMode}
@@ -1877,27 +1985,47 @@ export function ReaderPage() {
             </button>
 
             <select
-              value={activeTypeId}
+              value={facetContentType ? `ct:${facetContentType}` : activeTypeId !== 'all' ? `cat:${activeTypeId}` : ''}
               onChange={(e) => {
-                const nextType = e.target.value;
-                setActiveTypeId(nextType);
-                setFacetContentType('');
-                if (nextType !== 'social' && SOCIAL_PLATFORM_KEYS.includes(platform as (typeof SOCIAL_PLATFORM_KEYS)[number])) {
+                const val = e.target.value;
+                let nextCategory = 'all';
+                let nextContentType = '';
+                if (val.startsWith('cat:')) {
+                  nextCategory = val.slice(4);
+                } else if (val.startsWith('ct:')) {
+                  nextContentType = val.slice(3);
+                }
+                setActiveTypeId(nextCategory);
+                setFacetContentType(nextContentType);
+                const keepsSocialPlatform = nextCategory === 'social_web' || nextContentType === 'social_post';
+                if (!keepsSocialPlatform && SOCIAL_PLATFORM_KEYS.includes(platform as (typeof SOCIAL_PLATFORM_KEYS)[number])) {
                   setPlatform('');
                 }
                 setOffset(0);
               }}
-              aria-label="Filter by type"
+              aria-label="Filter by category or content type"
               className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-800 focus:border-teal-600 focus:outline-none"
             >
-              {TYPE_PILLS.map((pill) => (
-                <option key={pill.id} value={pill.id}>
-                  {pill.label}
-                </option>
-              ))}
+              <option value="">All Types</option>
+              {TYPE_CATEGORIES.map((cat) =>
+                cat.contentTypes.length > 1 ? (
+                  <optgroup key={cat.key} label={cat.label}>
+                    <option value={`cat:${cat.key}`}>All {cat.label}</option>
+                    {cat.contentTypes.map((ct) => (
+                      <option key={ct} value={`ct:${ct}`}>
+                        {formatContentType(ct)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : (
+                  <option key={cat.key} value={`ct:${cat.contentTypes[0]}`}>
+                    {formatContentType(cat.contentTypes[0])}
+                  </option>
+                ),
+              )}
             </select>
 
-            {(activeTypeId === 'social' || facetContentType === 'social_post') && (
+            {(activeTypeId === 'social_web' || facetContentType === 'social_post') && (
               <select
                 value={platform}
                 onChange={(e) => {
@@ -2032,24 +2160,31 @@ export function ReaderPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setActiveTypeId('chat'); setOffset(0); }}
+                      onClick={() => { setActiveTypeId('communications'); setFacetContentType(''); setOffset(0); }}
                       className="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
                     >
-                      Conversations
+                      Communications
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setActiveTypeId('posts'); setOffset(0); }}
+                      onClick={() => { setActiveTypeId('social_web'); setFacetContentType(''); setOffset(0); }}
                       className="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
                     >
-                      Writing &amp; Notes
+                      Social, Blogs &amp; Web
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setActiveTypeId('media'); setFeedViewMode('grid'); setOffset(0); }}
+                      onClick={() => { setActiveTypeId('documents_notes'); setFacetContentType(''); setOffset(0); }}
                       className="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
                     >
-                      Photo &amp; Video Grid
+                      Documents &amp; Notes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setActiveTypeId('media'); setFacetContentType(''); setFeedViewMode('grid'); setOffset(0); }}
+                      className="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 font-medium text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
+                    >
+                      Photos, Videos &amp; Audio
                     </button>
                     <button
                       type="button"
@@ -2101,11 +2236,12 @@ export function ReaderPage() {
                   onToggleCollapse={() => setHistogramCollapsed((v) => !v)}
                   onSelectYear={(yr) => {
                     const yrStr = String(yr);
-                    const same = !hasDateFilter && yearFrom === yrStr && yearTo === yrStr;
-                    if (hasDateFilter) clearDateFilter();
-                    setYearFrom(same ? '' : yrStr);
-                    setYearTo(same ? '' : yrStr);
-                    setOffset(0);
+                    const same = dateFilterMode === 'year' && selectedYear === yrStr;
+                    if (same) {
+                      clearDateFilter();
+                    } else {
+                      selectYearFilter(yrStr);
+                    }
                   }}
                 />
 
@@ -2792,7 +2928,7 @@ export function ReaderPage() {
                       personId={selectedPersonId}
                       personName={selectedPersonDisplay}
                       onSelectYear={(yr) => {
-                        updateDateFilter('range', selectedDay, `${yr}-01-01`, `${yr}-12-31`);
+                        selectYearFilter(String(yr));
                       }}
                     />
                   )}

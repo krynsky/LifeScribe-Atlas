@@ -29,19 +29,10 @@ import {
   buildExplorerUrl,
   type AnalyticsTimelineYearReviewResponse,
 } from '../api/client';
-import { computeAgeAtDate } from '../lib/labels';
+import { computeAgeAtDate, TYPE_CATEGORIES } from '../lib/labels';
 import { itemThumbnailUrl } from '../lib/mediaUrls';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-const SERIES_META = [
-  { key: 'documents', label: 'Documents & Office', color: '#4054b2' },
-  { key: 'blog_posts', label: 'Social, Blogs & Bookmarks', color: '#7c3aed' },
-  { key: 'communications', label: 'Emails, Chats & SMS', color: '#0284c7' },
-  { key: 'transcripts', label: 'Transcripts', color: '#ea580c' },
-  { key: 'photos_videos', label: 'Photos, Videos & Timeline', color: '#d97706' },
-  { key: 'other', label: 'Other', color: '#626f91' },
-] as const;
 
 interface Props {
   year: number;
@@ -157,7 +148,7 @@ export function TimelineYearReviewPanel({
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#4b5574' }} />
                 <YAxis tick={{ fontSize: 11, fill: '#4b5574' }} width={36} />
                 <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#dce2f3', fontSize: '12px' }} />
-                {SERIES_META.map((s) => (
+                {TYPE_CATEGORIES.map((s) => (
                   <Bar key={s.key} dataKey={s.key} name={s.label} stackId="m" fill={s.color} cursor="pointer" />
                 ))}
               </BarChart>

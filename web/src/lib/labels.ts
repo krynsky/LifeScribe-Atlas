@@ -25,6 +25,107 @@ const CONTENT_TYPE_LABELS: Record<string, string> = {
   other: 'Other',
 };
 
+const CONTENT_TYPE_PLURALS: Record<string, string> = {
+  document: 'Documents',
+  spreadsheet: 'Spreadsheets',
+  presentation: 'Presentations',
+  note: 'Notes',
+  blog_post: 'Blog Posts',
+  email: 'Emails',
+  chat_log: 'Chat Logs',
+  sms_log: 'SMS Logs',
+  call_log: 'Call Logs',
+  voicemail: 'Voicemails',
+  bookmark: 'Bookmarks',
+  location_history: 'Location History',
+  health_record: 'Health Records',
+  financial_record: 'Financial Records',
+  genealogy: 'Genealogy Records',
+  social_post: 'Social Posts',
+  photo: 'Photos',
+  video: 'Videos',
+  audio: 'Audio Files',
+  transcript: 'Transcripts',
+  web_archive: 'Web Archives',
+  other: 'Other',
+};
+
+export type TypeCategoryKey =
+  | 'communications'
+  | 'social_web'
+  | 'documents_notes'
+  | 'media'
+  | 'life_records'
+  | 'other';
+
+export interface TypeCategoryDef {
+  key: TypeCategoryKey;
+  label: string;
+  shortLabel: string;
+  color: string;
+  contentTypes: readonly string[];
+}
+
+/**
+ * Canonical Level-1 Type Categories.
+ * Every canonical content_type belongs to exactly one category; mirrors
+ * TIMELINE_BUCKETS / _timeline_bucket() in backend/src/lifescribe/db/repositories/analytics.py.
+ */
+export const TYPE_CATEGORIES: readonly TypeCategoryDef[] = [
+  {
+    key: 'communications',
+    label: 'Communications',
+    shortLabel: 'Comms',
+    color: '#0284c7',
+    contentTypes: ['email', 'chat_log', 'sms_log', 'call_log', 'voicemail'],
+  },
+  {
+    key: 'social_web',
+    label: 'Social, Blogs & Web',
+    shortLabel: 'Social & Web',
+    color: '#7c3aed',
+    contentTypes: ['social_post', 'blog_post', 'bookmark', 'web_archive'],
+  },
+  {
+    key: 'documents_notes',
+    label: 'Documents & Notes',
+    shortLabel: 'Docs & Notes',
+    color: '#4054b2',
+    contentTypes: ['document', 'note', 'spreadsheet', 'presentation', 'transcript'],
+  },
+  {
+    key: 'media',
+    label: 'Photos, Videos & Audio',
+    shortLabel: 'Media',
+    color: '#d97706',
+    contentTypes: ['photo', 'video', 'audio'],
+  },
+  {
+    key: 'life_records',
+    label: 'Life Records',
+    shortLabel: 'Life Records',
+    color: '#0d9488',
+    contentTypes: ['health_record', 'financial_record', 'genealogy', 'location_history'],
+  },
+  {
+    key: 'other',
+    label: 'Other',
+    shortLabel: 'Other',
+    color: '#626f91',
+    contentTypes: ['other'],
+  },
+] as const;
+
+export function getTypeCategory(key: string | null | undefined): TypeCategoryDef | undefined {
+  if (!key) return undefined;
+  return TYPE_CATEGORIES.find((c) => c.key === key);
+}
+
+export function formatTypeCategory(key: string | null | undefined): string {
+  if (!key) return '';
+  return getTypeCategory(key)?.label || titleizeKey(key);
+}
+
 const SOURCE_PLATFORM_LABELS: Record<string, string> = {
   wordpress: 'WordPress',
   google_timeline: 'Google Timeline',
@@ -100,6 +201,12 @@ function titleizeKey(raw: string): string {
 export function formatContentType(value: string | null | undefined): string {
   if (!value) return '';
   return CONTENT_TYPE_LABELS[value] || titleizeKey(value);
+}
+
+export function formatContentTypePlural(value: string | null | undefined, count: number): string {
+  if (!value) return '';
+  if (count === 1) return formatContentType(value);
+  return CONTENT_TYPE_PLURALS[value] || `${formatContentType(value)}s`;
 }
 
 export function formatSourcePlatform(value: string | null | undefined): string {

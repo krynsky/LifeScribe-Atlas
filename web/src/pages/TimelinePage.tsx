@@ -72,6 +72,7 @@ import {
   formatContentType,
   formatLocationKind,
   formatSourcePlatform,
+  TYPE_CATEGORIES,
 } from '../lib/labels';
 import {
   formatActivityLabel,
@@ -82,15 +83,6 @@ import {
   shiftIsoDate,
 } from '../lib/mapLayers';
 import { itemThumbnailUrl } from '../lib/mediaUrls';
-
-const SERIES_META = [
-  { key: 'documents', label: 'Documents & Office', color: '#4054b2' },
-  { key: 'blog_posts', label: 'Blog Posts, Bookmarks & Social', color: '#7c3aed' },
-  { key: 'communications', label: 'Emails, Chats & SMS', color: '#0284c7' },
-  { key: 'transcripts', label: 'Transcripts', color: '#ea580c' },
-  { key: 'photos_videos', label: 'Photos, Videos & Timeline', color: '#d97706' },
-  { key: 'other', label: 'Other', color: '#626f91' },
-] as const;
 
 const COMM_CONTENT_TYPES = new Set(['email', 'chat_log', 'sms_log', 'call_log', 'voicemail']);
 const READABLE_CONTENT_TYPES = new Set([
@@ -1847,7 +1839,7 @@ export function TimelinePage() {
                       <YAxis tick={{ fontSize: 11, fill: '#4b5574' }} width={40} tickFormatter={formatCompactCount} />
                       <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#dce2f3', fontSize: '12px' }} />
                       <Legend wrapperStyle={{ fontSize: '12px' }} />
-                      {SERIES_META.map((s) => (
+                      {TYPE_CATEGORIES.map((s) => (
                         <Bar key={s.key} dataKey={s.key} name={s.label} stackId="a" fill={s.color} cursor="pointer" />
                       ))}
                     </BarChart>
@@ -1865,7 +1857,7 @@ export function TimelinePage() {
                       <YAxis tick={{ fontSize: 11, fill: '#4b5574' }} width={40} tickFormatter={formatCompactCount} />
                       <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#dce2f3', fontSize: '12px' }} />
                       <Legend wrapperStyle={{ fontSize: '12px' }} />
-                      {SERIES_META.map((s) => (
+                      {TYPE_CATEGORIES.map((s) => (
                         <Area
                           key={s.key}
                           type="monotone"
@@ -1951,10 +1943,11 @@ export function TimelinePage() {
                     <th className="px-4 py-2.5">Period</th>
                     <th className="px-3 py-2.5">Items</th>
                     <th className="px-3 py-2.5">Words</th>
-                    <th className="px-3 py-2.5">Documents</th>
-                    <th className="px-3 py-2.5">Blog / Web</th>
-                    <th className="px-3 py-2.5">Comms</th>
-                    <th className="px-3 py-2.5">Photos / Videos</th>
+                    <th className="px-3 py-2.5">Communications</th>
+                    <th className="px-3 py-2.5">Social, Blogs &amp; Web</th>
+                    <th className="px-3 py-2.5">Documents &amp; Notes</th>
+                    <th className="px-3 py-2.5">Photos, Videos &amp; Audio</th>
+                    <th className="px-3 py-2.5">Life Records</th>
                     <th className="px-3 py-2.5">Workouts</th>
                     <th className="px-4 py-2.5 text-right">Actions</th>
                   </tr>
@@ -1978,10 +1971,11 @@ export function TimelinePage() {
                       </td>
                       <td className="px-3 py-2 font-mono font-semibold text-teal-800">{row.total.toLocaleString()}</td>
                       <td className="px-3 py-2 font-mono text-stone-600">{formatCompactCount(row.words ?? 0)}</td>
-                      <td className="px-3 py-2 font-mono text-stone-600">{row.documents.toLocaleString()}</td>
-                      <td className="px-3 py-2 font-mono text-stone-600">{row.blog_posts.toLocaleString()}</td>
                       <td className="px-3 py-2 font-mono text-stone-600">{row.communications.toLocaleString()}</td>
-                      <td className="px-3 py-2 font-mono text-stone-600">{row.photos_videos.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{row.social_web.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{row.documents_notes.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{row.media.toLocaleString()}</td>
+                      <td className="px-3 py-2 font-mono text-stone-600">{row.life_records.toLocaleString()}</td>
                       <td className="px-3 py-2 font-mono text-rose-700">
                         {(row.workouts_count ?? 0) > 0 ? row.workouts_count!.toLocaleString() : '—'}
                       </td>

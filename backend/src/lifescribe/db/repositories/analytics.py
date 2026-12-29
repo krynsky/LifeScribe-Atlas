@@ -140,28 +140,29 @@ _STOPWORDS = frozenset(
 
 _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z'-]{2,}")
 
-# Timeline stacked buckets mapping content_type -> friendly series key
+# Timeline stacked buckets mapping content_type -> canonical Type Category key
+# (100% partition of CONTENT_TYPES; mirrors TYPE_CATEGORIES in web/src/lib/labels.ts)
 TIMELINE_BUCKETS = (
-    "documents",
-    "blog_posts",
     "communications",
-    "transcripts",
-    "photos_videos",
+    "social_web",
+    "documents_notes",
+    "media",
+    "life_records",
     "other",
 )
 
 
 def _timeline_bucket(content_type: str) -> str:
-    if content_type in ("document", "spreadsheet", "presentation", "note", "health_record", "financial_record", "genealogy"):
-        return "documents"
-    if content_type in ("blog_post", "web_archive", "bookmark", "social_post"):
-        return "blog_posts"
     if content_type in ("email", "chat_log", "sms_log", "call_log", "voicemail"):
         return "communications"
-    if content_type == "transcript":
-        return "transcripts"
-    if content_type in ("photo", "video", "audio", "location_history"):
-        return "photos_videos"
+    if content_type in ("social_post", "blog_post", "bookmark", "web_archive"):
+        return "social_web"
+    if content_type in ("document", "note", "spreadsheet", "presentation", "transcript"):
+        return "documents_notes"
+    if content_type in ("photo", "video", "audio"):
+        return "media"
+    if content_type in ("health_record", "financial_record", "genealogy", "location_history"):
+        return "life_records"
     return "other"
 
 

@@ -44,17 +44,8 @@ import { api, buildExplorerUrl, formatBytes } from '../api/client';
 import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../components/FilteredItemsDrawer';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { OverviewTravelMap } from '../components/OverviewTravelMap';
-import { formatContentType, formatSourcePlatform } from '../lib/labels';
+import { formatContentType, formatSourcePlatform, TYPE_CATEGORIES } from '../lib/labels';
 import { IS_DEMO_MODE, itemThumbnailUrl } from '../lib/mediaUrls';
-
-const TIMELINE_SERIES = [
-  { key: 'documents', label: 'Documents & Office', color: '#4054b2' },
-  { key: 'blog_posts', label: 'Social, Blogs & Bookmarks', color: '#7c3aed' },
-  { key: 'communications', label: 'Emails, Chats & SMS', color: '#0284c7' },
-  { key: 'photos_videos', label: 'Photos, Videos & Timeline', color: '#d97706' },
-  { key: 'transcripts', label: 'Transcripts', color: '#ea580c' },
-  { key: 'other', label: 'Other', color: '#626f91' },
-] as const;
 
 const DOMAIN_HUB_LINKS: Record<string, { to: string; label: string }> = {
   Finance: { to: '/finance', label: 'Finance Hub' },
@@ -353,7 +344,7 @@ export function OverviewPage() {
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                    {TIMELINE_SERIES.map((s) => (
+                    {TYPE_CATEGORIES.map((s) => (
                       <Bar
                         key={s.key}
                         dataKey={s.key}

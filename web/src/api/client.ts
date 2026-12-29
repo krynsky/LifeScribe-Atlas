@@ -454,11 +454,11 @@ export interface AnalyticsOverviewResponse {
     year: number;
     count: number;
     words: number;
-    documents: number;
-    blog_posts: number;
     communications: number;
-    transcripts: number;
-    photos_videos: number;
+    social_web: number;
+    documents_notes: number;
+    media: number;
+    life_records: number;
     other: number;
   }[];
   curation_pulse: {
@@ -495,11 +495,11 @@ export interface AnalyticsTimelineResponse {
     year_from: number;
     year_to: number;
     total: number;
-    documents: number;
-    blog_posts: number;
     communications: number;
-    transcripts: number;
-    photos_videos: number;
+    social_web: number;
+    documents_notes: number;
+    media: number;
+    life_records: number;
     other: number;
     words?: number;
     workouts_count?: number;
@@ -525,11 +525,11 @@ export interface AnalyticsTimelineYearReviewResponse {
     period: string;
     total: number;
     words: number;
-    documents: number;
-    blog_posts: number;
     communications: number;
-    transcripts: number;
-    photos_videos: number;
+    social_web: number;
+    documents_notes: number;
+    media: number;
+    life_records: number;
     other: number;
   }[];
   top_people: { person_id: string; display_name: string; count: number }[];

@@ -28,6 +28,7 @@ import { api, formatBytes, type FolderPreview, type SourceRecord } from '../api/
 import { DomainBadge } from '../components/Badges';
 import { DemoReadOnlyBanner } from '../components/DemoReadOnlyBanner';
 import { LocalBrowserModal } from '../components/LocalBrowserModal';
+import { formatContentTypePlural } from '../lib/labels';
 import { IS_DEMO_MODE } from '../lib/mediaUrls';
 
 const EXTRACTION_STATUS_ORDER = ['ready', 'partial', 'metadata_only', 'unsupported', 'failed'] as const;
@@ -39,36 +40,6 @@ const EXTRACTION_STATUS_PILL_CLASSES: Record<string, string> = {
   unsupported: 'border-stone-200 bg-stone-100 text-stone-700 hover:bg-stone-200',
   failed: 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100',
 };
-
-const CONTENT_TYPE_LABELS: Record<string, [string, string]> = {
-  chat_log: ['chat log', 'chat logs'],
-  sms_log: ['SMS log', 'SMS logs'],
-  call_log: ['call log', 'call logs'],
-  voicemail: ['voicemail', 'voicemails'],
-  blog_post: ['blog post', 'blog posts'],
-  social_post: ['social post', 'social posts'],
-  location_history: ['location log', 'location logs'],
-  health_record: ['health record', 'health records'],
-  financial_record: ['financial record', 'financial records'],
-  web_archive: ['web page', 'web pages'],
-  email: ['email', 'emails'],
-  photo: ['photo', 'photos'],
-  video: ['video', 'videos'],
-  audio: ['audio file', 'audio files'],
-  transcript: ['transcript', 'transcripts'],
-  document: ['document', 'documents'],
-  note: ['note', 'notes'],
-  bookmark: ['bookmark', 'bookmarks'],
-  genealogy: ['genealogy record', 'genealogy records'],
-  other: ['other', 'other'],
-};
-
-function formatContentTypeLabel(ct: string, count: number): string {
-  const pair = CONTENT_TYPE_LABELS[ct];
-  if (pair) return count === 1 ? pair[0] : pair[1];
-  const readable = ct.replace(/_/g, ' ');
-  return count === 1 ? readable : `${readable}s`;
-}
 
 export function SourcesPage() {
   const qc = useQueryClient();
@@ -921,9 +892,9 @@ export function SourcesPage() {
                               key={ct.content_type}
                               to={`/reader?source_id=${encodeURIComponent(src.id)}&content_type=${encodeURIComponent(ct.content_type)}`}
                               className="inline-flex items-center rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] text-stone-700 transition-colors hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-900"
-                              title={`Filter ${ct.content_type.replace(/_/g, ' ')} items in Reader`}
+                              title={`Filter ${formatContentTypePlural(ct.content_type, 2)} in Reader`}
                             >
-                              {ct.count.toLocaleString()} {formatContentTypeLabel(ct.content_type, ct.count)}
+                              {ct.count.toLocaleString()} {formatContentTypePlural(ct.content_type, ct.count)}
                             </Link>
                           ))}
                           {contentTypes.length > 4 && (
