@@ -4,6 +4,15 @@ All notable changes to **LifeScribe Atlas** are documented in this file.
 
 ---
 
+## [0.4.2] — 2026-12-29
+
+### Fixed
+- **C-CDA Negated Observations** (PR #4 by `@DBrotkatze`, closes #1): Skip HL7 C-CDA `observation`, `substanceAdministration`, and `procedure` records when the element or an enclosing section ancestor has `negationInd="true"` (preventing *"No known drug allergies"* from being imported as active allergies).
+- **Windows 64-Bit Drive ID Crash** (reported by `@two-headed-ogre`, closes #2): Mask `st_dev` and `st_ino` to signed 63 bits (`0x7FFF_FFFF_FFFF_FFFF`) in `_stat_identity()` so Windows Python 3.12+ unsigned 64-bit volume serials never trigger SQLite `OverflowError` during scans.
+- **Large Import FTS5 Performance** (reported by `@two-headed-ogre`, closes #3): Skip the unindexed `DELETE FROM chunks_fts WHERE item_id = ?` full-table scan in `rebuild_item_fts()` for newly inserted items (`upsert_scanned_item` with `existing_item_id=None` and `insert_auto_children_batch`), dramatically speeding up large initial imports.
+
+---
+
 ## [0.4.1] — 2026-12-29
 
 ### Added

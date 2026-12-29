@@ -1,6 +1,6 @@
 [project]
 name = "lifescribe-atlas"
-version = "0.4.1"
+version = "0.4.2"
 description = "Local-first personal data atlas, metadata indexer, and analytics platform."
 requires-python = ">=3.12"
 dependencies = [

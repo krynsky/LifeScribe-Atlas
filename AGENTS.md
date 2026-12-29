@@ -20,6 +20,7 @@ This file captures project-level build workflows, architecture rules, and produc
   - **Keep commits clean & atomic**: Check `git status` before staging; never mix unrelated modified files from other tasks/agents into the same commit. Use clear Conventional Commit messages (e.g., `feat(scope): ...`, `fix(scope): ...`).
   - **Never push unverified code**: Run relevant `pytest` tests and `npm run build` before committing. Never commit secrets, personal `.env` files, or local database/archive data.
   - **Versioning & Releases**: Keep `pyproject.toml`, `backend/src/lifescribe/__init__.py`, and `web/package.json` in sync when bumping versions. Do not bump on every commit—batch related work and cut a tagged release (`v0.x.y`) at logical milestones. Always update `CHANGELOG.md` with all new features, improvements, and fixes for every release moving forward.
+  - **Pull Request Security Review**: Always inspect the full diff of every external PR for security issues (injection, path traversal, arbitrary code/script execution, dependency tampering, credential/data exfiltration, auth/CSP weakening) before approving or merging.
   - **Multi-agent hygiene**: Keep the working tree clean before handing off to another agent, or isolate parallel work on a short-lived feature branch.
   - **Demo auto-sync**: Note that pushing demo-relevant commits on `main` triggers the local `[demo-sync]` hook, which rebuilds and deploys `/atlas/demo` to `LifeScribe` `master` (Vercel).
 
