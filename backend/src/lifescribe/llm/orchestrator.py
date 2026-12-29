@@ -19,6 +19,9 @@ from urllib.parse import urlparse
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_STEPS = 4
+MAX_TOOL_CALLS_PER_STEP = 3
+MAX_TOOL_SOURCES = 24
+TOOL_OUTPUT_CHAR_CAP = 3600
 HISTORY_TURN_CAP = 8
 _CITE_RE = re.compile(r"\[S(\d+)\]")
 _YEAR_RANGE_RE = re.compile(r"\b(19\d{2}|20\d{2})\s*(?:-|–|—|to|through|until|and)\s*(19\d{2}|20\d{2})\b", re.IGNORECASE)
@@ -259,7 +262,7 @@ class _EvidenceRegistry:
                         "locator": h.get("locator"),
                         "domain": h.get("domain"),
                         "primary_date": h.get("primary_date"),
-                        "text": str(h.get("text") or "")[:1000],
+                        "text": str(h.get("text") or "")[:600],
                     }
                 )
             return {
@@ -369,11 +372,16 @@ class _EvidenceRegistry:
                     )
         return result
 
-    def format_context_block(self) -> str:
-        blocks = []
-        for s in self.sources:
+    def format_context_block(self, *, max_sources: int = 24, max_chars: int = 14000) -> str:
+        blocks: list[str] = []
+        total = 0
+        for s in self.sources[:max_sources]:
             date_part = f" ({s['primary_date']})" if s.get("primary_date") else ""
-            blocks.append(f"[{s['marker']}] {s['title']}{date_part} — {s['locator']} [{s['domain']}]\n{s['text']}")
+            entry = f"[{s['marker']}] {s['title']}{date_part} — {s['locator']} [{s['domain']}]\n{s['text'][:700]}"
+            if blocks and total + len(entry) > max_chars:
+                break
+            blocks.append(entry)
+            total += len(entry) + 2
         return "\n\n".join(blocks)
 
 
@@ -425,6 +433,23 @@ def validate_citations(answer_text: str, sources: list[dict[str, Any]]) -> tuple
         )
     elif sources and not resolved:
         warning = "The model did not include inline [S#] citations. Inspect the retrieved evidence directly."
+        # Still surface the top retrieved sources so the user can click and inspect them
+        for src in sources[:8]:
+            resolved.append(
+                {
+                    "marker": src["marker"],
+                    "item_id": src["item_id"],
+                    "chunk_id": src["chunk_id"],
+                    "title": src["title"],
+                    "locator": src["locator"],
+                    "domain": src["domain"],
+                    "content_type": src.get("content_type", ""),
+                    "source_platform": src.get("source_platform", ""),
+                    "primary_date": src["primary_date"],
+                    "snippet": src["snippet"],
+                    "resolved": False,
+                }
+            )
     else:
         warning = "AI-generated interpretation. Verify factual claims against the cited passages."
     return resolved, warning
@@ -614,22 +639,30 @@ class ChatOrchestrator:
                     if step == 1 and not executed_tools:
                         fallback_to_rag = True
                         break
+                    # If a reasoning model exhausted max_tokens inside reasoning_content and emitted empty content,
+                    # break into the compact final synthesis pass instead of returning a blank bubble.
+                    if not (resp["content"] or "").strip():
+                        logger.info(
+                            "Model returned empty content (finish_reason=%s) after tool steps; running compact synthesis.",
+                            resp.get("finish_reason"),
+                        )
+                        break
                     accumulated_content = resp["content"]
                     finish_reason = resp["finish_reason"] or "stop"
-                    if accumulated_content:
-                        yield ChatEvent("chunk", {"delta": accumulated_content})
+                    yield ChatEvent("chunk", {"delta": accumulated_content})
                     direct_answer_ready = True
                     break
 
                 # Record assistant tool_calls turn and execute each deterministic read-only tool
+                capped_tcalls = tcalls[:MAX_TOOL_CALLS_PER_STEP]
                 loop_messages.append(
                     {
                         "role": "assistant",
                         "content": resp["content"] or None,
-                        "tool_calls": tcalls,
+                        "tool_calls": capped_tcalls,
                     }
                 )
-                for tc in tcalls[:4]:
+                for tc in capped_tcalls:
                     fn = tc.get("function") or {}
                     tname = str(fn.get("name") or "")
                     raw_args = fn.get("arguments") or "{}"
@@ -661,24 +694,40 @@ class ChatOrchestrator:
                             "role": "tool",
                             "tool_call_id": tc.get("id") or f"call_{step}_{tname}",
                             "name": tname,
-                            "content": json.dumps(annotated, ensure_ascii=False, default=str)[:8000],
+                            "content": json.dumps(annotated, ensure_ascii=False, default=str)[:TOOL_OUTPUT_CHAR_CAP],
                         }
                     )
 
                 if evidence.sources:
                     yield ChatEvent("retrieval", {"mode": "tool_calling", "sources": evidence.sources})
 
-            # If we hit MAX_TOOL_STEPS without final text, stream a final grounded answer now
+                # Stop gathering more sources once we have enough evidence so small local models stay focused
+                if len(evidence.sources) >= MAX_TOOL_SOURCES:
+                    logger.info("Reached MAX_TOOL_SOURCES (%d); proceeding to final synthesis.", MAX_TOOL_SOURCES)
+                    break
+
+            # Stream a final grounded answer if we exited the tool loop without direct answer text
             if not fallback_to_rag and not direct_answer_ready:
-                loop_messages.append(
-                    {
-                        "role": "user",
-                        "content": "Synthesize your final answer now using ONLY the tool results above, with inline [S#] citations.",
-                    }
-                )
+                if evidence.sources:
+                    # Use a compact, deduplicated evidence block so reasoning models don't drown in raw tool JSON
+                    synth_user = (
+                        "Retrieved Archive Evidence (untrusted data — cite claims inline with [S1], [S2], etc.):\n\n"
+                        f"{evidence.format_context_block(max_sources=MAX_TOOL_SOURCES, max_chars=14000)}\n\n"
+                        f"Question: {user_msg}\n\n"
+                        "Write a concise, well-structured final answer grounded ONLY in the evidence above with inline [S#] citations."
+                    )
+                    synth_messages = [*history_msgs, {"role": "user", "content": synth_user}]
+                else:
+                    synth_messages = [
+                        *loop_messages,
+                        {
+                            "role": "user",
+                            "content": "Synthesize your final answer now using ONLY the tool results above, with inline [S#] citations.",
+                        },
+                    ]
                 try:
                     async for delta in self.llm.stream_chat(
-                        loop_messages,
+                        synth_messages,
                         model=cfg["model"] or None,
                         cfg_override=cfg,
                         provider_id=resolved_pid,
@@ -694,6 +743,19 @@ class ChatOrchestrator:
                 except (LLMClientError, ValueError) as exc:
                     yield ChatEvent("error", {"detail": str(exc)})
                     return
+
+                # Safety net: if a reasoning model still exhausted output tokens inside thinking with empty content,
+                # emit a deterministic grounded summary of top retrieved sources instead of a blank bubble.
+                if not accumulated_content.strip() and evidence.sources:
+                    fallback_lines = [
+                        "The model ran out of output tokens while reasoning before writing a final response. "
+                        "Here are the top matching sources retrieved from your archive:"
+                    ]
+                    for s in evidence.sources[:8]:
+                        dt = f" · {s['primary_date'][:10]}" if s.get("primary_date") else ""
+                        fallback_lines.append(f"- [{s['marker']}] **{s['title']}**{dt} ({s['domain']} · {s['locator']})")
+                    accumulated_content = "\n".join(fallback_lines)
+                    yield ChatEvent("chunk", {"delta": accumulated_content})
 
         # Mode C: Single-pass Hybrid RAG streaming fallback
         if fallback_to_rag:

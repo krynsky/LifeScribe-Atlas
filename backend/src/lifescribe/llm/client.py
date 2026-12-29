@@ -645,7 +645,7 @@ class LLMClient:
         model: str | None = None,
         tools: list[dict[str, Any]] | None = None,
         temperature: float | None = None,
-        max_tokens: int = 1800,
+        max_tokens: int = 3072,
         cfg_override: dict[str, Any] | None = None,
         provider_id: str | None = None,
     ) -> dict[str, Any]:
@@ -723,7 +723,7 @@ class LLMClient:
         *,
         model: str | None = None,
         temperature: float | None = None,
-        max_tokens: int = 2048,
+        max_tokens: int = 6144,
         cfg_override: dict[str, Any] | None = None,
         provider_id: str | None = None,
     ) -> AsyncIterator[StreamDelta]:

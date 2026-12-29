@@ -153,3 +153,92 @@ def test_evidence_only_pillar_routing_and_session_rename(tmp_path: Path) -> None
     mcp_tools = mcp_resp.json()["tools"]
     for expected in ("query_finance", "query_personal_health", "query_family_history", "lookup_person"):
         assert expected in mcp_tools
+
+
+def test_reasoning_token_exhaustion_recovers_with_citations(tmp_path: Path) -> None:
+    import httpx
+
+    call_count = {"n": 0}
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        call_count["n"] += 1
+        body = json.loads(request.content.decode("utf-8"))
+        # Call 1: tool call to search_archive
+        if call_count["n"] == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "tool_calls",
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {
+                                        "id": "call_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "search_archive",
+                                            "arguments": json.dumps({"query": "Arashiyama"}),
+                                        },
+                                    }
+                                ],
+                            },
+                        }
+                    ]
+                },
+            )
+        # Call 2: reasoning model exhausts max_tokens inside reasoning_content with empty content
+        if call_count["n"] == 2:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "length",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "reasoning_content": "Thinking through all the Kyoto trip notes...",
+                            },
+                        }
+                    ]
+                },
+            )
+        # Call 3 (stream_chat compact synthesis): also returns only reasoning and empty content
+        assert body.get("stream") is True
+        assert body.get("max_tokens", 0) >= 4096
+        sse = (
+            'data: {"choices":[{"delta":{"reasoning_content":"Still thinking..."},"finish_reason":null}]}\n\n'
+            'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n'
+            "data: [DONE]\n\n"
+        )
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    transport = httpx.MockTransport(_mock_handler)
+    app = create_app(data_dir=tmp_path / "data", enable_watcher=False, llm_transport=transport)
+    _seed_sample_data(app)
+    app.state.runtime.llm.save_config(
+        {
+            "provider": "unsloth",
+            "base_url": "http://127.0.0.1:8888/v1",
+            "model": "Inkling-2-Mini-GGUF",
+            "enable_tool_calling": True,
+        }
+    )
+
+    async def _collect():
+        evs = []
+        async for ev in app.state.runtime.orchestrator.send_stream(message="What trips did I take to Kyoto?"):
+            evs.append(ev)
+        return evs
+
+    events = asyncio.run(_collect())
+    chunks = "".join(e.data.get("delta", "") for e in events if e.event == "chunk")
+    cite_events = [e.data for e in events if e.event == "citations"]
+    assert "Kyoto Autumn Journal" in chunks
+    assert "[S1]" in chunks
+    assert cite_events and len(cite_events[-1]["citations"]) == 1
+    assert cite_events[-1]["citations"][0]["item_id"] == "item-doc-1"
+
