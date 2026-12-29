@@ -128,7 +128,7 @@ LifeScribe Atlas currently includes **37 dedicated extractors** (plus 1 fallback
 | **Health & Clinical** | 9 | Google Health Takeout, FHIR JSON, Google Health Coach Chat, Oura, Withings, Wyze Scale, C-CDA Medical Records (XML), 23andMe Health, Clinical PDFs |
 | **Finance** | 5 | Quicken (`.qif`), Mint CSV, Simplifi CSV, Charles Schwab CSV, Vanguard CSV |
 | **Messaging, Email & Calls** | 7 | Outlook `.pst`, Outlook `.msg`, Google Voice (SMS, calls & voicemail MP3s), SMS Backup & Restore XML, OPML / generic SMS XML, Trillian chat logs, Legacy ICQ logs |
-| **Social Media, Blogs & Web** | 5 | Instagram & Threads exports (with cross-post dedup), Facebook exports, Twitter/X archives, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML |
+| **Social Media, Blogs & Web** | 6 | Instagram & Threads exports (with cross-post dedup), Facebook exports, Twitter/X archives, WordPress Markdown Archive Kit vaults, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML |
 | **Photos, Video & Transcripts** | 3 | Photos (EXIF, GPS, XMP, MWG-RS face tags), Videos (QuickTime/EXIF metadata), Transcripts (`.srt`, `.vtt`, `.txt` sidecars) |
 | **Location & Maps** | 2 | Google Timeline / Location History JSON, KML location files |
 | **Documents & Diagrams** | 3 | Text & Office (`.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.xml`, `.html`, `.url`, `.pdf`, `.docx`, `.xlsx`, `.xls`, `.pptx`, `.eml`), Microsoft Visio (`.vsdx`), Balsamiq (`.bmpr`) |

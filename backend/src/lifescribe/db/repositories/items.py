@@ -1204,7 +1204,151 @@ class ItemsRepository:
                     (item_id,),
                 ).fetchall()
             ]
+            ab_row = conn.execute(
+                """
+                SELECT format, site_url, wordpress_id, markdown_body, comments_json, embeds_json,
+                       links_json, media_map_json, body_sha256, text_sha256, comments_sha256,
+                       source_html_sha256, file_sha256, local_checksum_mismatch, updated_at
+                FROM article_bodies
+                WHERE item_id = ?
+                """,
+                (item_id,),
+            ).fetchone()
+            if ab_row:
+                def _parse_json_list(raw: Any) -> list[Any]:
+                    try:
+                        val = json.loads(raw or "[]")
+                        return val if isinstance(val, list) else []
+                    except (TypeError, json.JSONDecodeError):
+                        return []
+
+                links_ids = _parse_json_list(ab_row["links_json"])
+                resolved_links: dict[str, dict[str, Any]] = {}
+                site_u = ab_row["site_url"] or ""
+                if site_u and links_ids:
+                    int_ids = [int(x) for x in links_ids if str(x).isdigit()]
+                    if int_ids:
+                        ph = ",".join("?" for _ in int_ids)
+                        for lr in conn.execute(
+                            f"""
+                            SELECT ab.wordpress_id, i.id AS item_id, i.title, i.primary_date
+                            FROM article_bodies ab
+                            JOIN items i ON i.id = ab.item_id
+                            WHERE ab.site_url = ? AND ab.wordpress_id IN ({ph})
+                            """,
+                            [site_u, *int_ids],
+                        ).fetchall():
+                            resolved_links[str(lr["wordpress_id"])] = {
+                                "item_id": lr["item_id"],
+                                "title": lr["title"],
+                                "primary_date": lr["primary_date"],
+                            }
+                item["article_body"] = {
+                    "format": ab_row["format"],
+                    "site_url": site_u,
+                    "wordpress_id": ab_row["wordpress_id"],
+                    "markdown_body": ab_row["markdown_body"],
+                    "comments": _parse_json_list(ab_row["comments_json"]),
+                    "embeds": _parse_json_list(ab_row["embeds_json"]),
+                    "links": links_ids,
+                    "resolved_links": resolved_links,
+                    "media_map": _parse_json_list(ab_row["media_map_json"]),
+                    "body_sha256": ab_row["body_sha256"],
+                    "text_sha256": ab_row["text_sha256"],
+                    "comments_sha256": ab_row["comments_sha256"],
+                    "source_html_sha256": ab_row["source_html_sha256"],
+                    "file_sha256": ab_row["file_sha256"],
+                    "local_checksum_mismatch": bool(ab_row["local_checksum_mismatch"]),
+                    "updated_at": ab_row["updated_at"],
+                }
+            else:
+                item["article_body"] = None
             return item
+
+    def upsert_article_body(
+        self,
+        item_id: str,
+        *,
+        format: str,
+        site_url: str,
+        wordpress_id: int,
+        markdown_body: str,
+        comments: list[dict[str, Any]],
+        embeds: list[dict[str, Any]],
+        links: list[int],
+        media_map: list[dict[str, Any]],
+        body_sha256: str = "",
+        text_sha256: str = "",
+        comments_sha256: str = "",
+        source_html_sha256: str = "",
+        file_sha256: str = "",
+        local_checksum_mismatch: bool = False,
+    ) -> None:
+        now = utc_now_iso()
+        with self.db.write() as conn:
+            conn.execute(
+                """
+                INSERT INTO article_bodies (
+                    item_id, format, site_url, wordpress_id, markdown_body, comments_json,
+                    embeds_json, links_json, media_map_json, body_sha256, text_sha256,
+                    comments_sha256, source_html_sha256, file_sha256, local_checksum_mismatch, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(item_id) DO UPDATE SET
+                    format = excluded.format,
+                    site_url = excluded.site_url,
+                    wordpress_id = excluded.wordpress_id,
+                    markdown_body = excluded.markdown_body,
+                    comments_json = excluded.comments_json,
+                    embeds_json = excluded.embeds_json,
+                    links_json = excluded.links_json,
+                    media_map_json = excluded.media_map_json,
+                    body_sha256 = excluded.body_sha256,
+                    text_sha256 = excluded.text_sha256,
+                    comments_sha256 = excluded.comments_sha256,
+                    source_html_sha256 = excluded.source_html_sha256,
+                    file_sha256 = excluded.file_sha256,
+                    local_checksum_mismatch = excluded.local_checksum_mismatch,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    item_id,
+                    format,
+                    site_url,
+                    wordpress_id,
+                    markdown_body,
+                    json.dumps(comments, ensure_ascii=False),
+                    json.dumps(embeds, ensure_ascii=False),
+                    json.dumps(links),
+                    json.dumps(media_map, ensure_ascii=False),
+                    body_sha256,
+                    text_sha256,
+                    comments_sha256,
+                    source_html_sha256,
+                    file_sha256,
+                    1 if local_checksum_mismatch else 0,
+                    now,
+                ),
+            )
+
+    def list_wp_archive_items_by_source(self, source_id: str) -> dict[tuple[str, int], dict[str, Any]]:
+        """Return existing WordPress archive items for a source keyed by ``(site_url, wordpress_id)``."""
+        with self.db.read() as conn:
+            rows = conn.execute(
+                """
+                SELECT i.id, i.content_hash, i.canonical_path, i.domain, i.domain_source,
+                       i.privacy_label, i.user_notes, i.availability,
+                       ab.site_url, ab.wordpress_id, ab.text_sha256, ab.body_sha256, ab.comments_sha256
+                FROM items i
+                JOIN article_bodies ab ON ab.item_id = i.id
+                WHERE i.source_id = ? AND ab.wordpress_id IS NOT NULL
+                """,
+                (source_id,),
+            ).fetchall()
+            out: dict[tuple[str, int], dict[str, Any]] = {}
+            for r in rows:
+                out[(str(r["site_url"] or ""), int(r["wordpress_id"]))] = dict(r)
+            return out
 
     def update_manual_annotations(
         self,

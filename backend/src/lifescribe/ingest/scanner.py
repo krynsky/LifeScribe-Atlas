@@ -32,6 +32,12 @@ from lifescribe.extractors.registry import ExtractorRegistry
 from lifescribe.extractors.health_exports import is_ignored_health_export_file
 from lifescribe.extractors.social_exports import is_ignored_facebook_export_file
 from lifescribe.extractors.twitter_export import is_ignored_twitter_export_file
+from lifescribe.extractors.wordpress_archive import (
+    SUPPORTED_MANIFEST_FORMAT,
+    detect_wordpress_archive,
+    load_media_inventory,
+    parse_manifest_item,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -529,6 +535,25 @@ class ScanManager:
         saved_rules = self.rules_repo.list_rules(enabled_only=True)
         self._rule_resolution_index = build_rule_resolution_index(self.db)
 
+        # Dedicated manifest-driven ingestion for WordPress Markdown Archive Kit vaults
+        if root.is_dir():
+            wp_det = detect_wordpress_archive(root)
+            if wp_det is not None:
+                if not wp_det.get("valid"):
+                    stats["failed"] += 1
+                    stats["error"] = wp_det.get("error") or "Invalid WordPress Markdown Archive."
+                    self.jobs_repo.update(job_id, status="failed", payload_patch=stats)
+                    return self.jobs_repo.get(job_id) or stats
+                return self._scan_wordpress_archive_sync(
+                    source=source,
+                    root=root,
+                    job_id=job_id,
+                    wp_det=wp_det,
+                    stats=stats,
+                    cancel_event=cancel_event,
+                    gen_thumbs=gen_thumbs,
+                )
+
         existing_rows = self.items_repo.list_top_level_for_source(source_id)
         existing_by_path: dict[str, dict[str, Any]] = {r["canonical_path"]: r for r in existing_rows}
 
@@ -763,6 +788,23 @@ class ScanManager:
                     status="completed",
                 )
             return {"offline": offline_count, "offline_root": True}
+
+        # WordPress Markdown Archive Kit vaults are manifest-driven; ignore Obsidian/index noise
+        if root.is_dir() and detect_wordpress_archive(root) is not None:
+            root_resolved = root.resolve()
+            all_touched = list(changed_paths) + list(deleted_paths) + [p for pair in moved_pairs for p in pair]
+            relevant = False
+            for raw_p in all_touched:
+                try:
+                    rel = Path(raw_p).resolve().relative_to(root_resolved).as_posix().lower()
+                except (OSError, ValueError):
+                    continue
+                if rel == "metadata/manifest.json" or rel.startswith(("posts/", "drafts/", "metadata/comments/", "metadata/text/")):
+                    relevant = True
+                    break
+            if not relevant:
+                return {"skipped_irrelevant_wp_archive_events": True}
+            return self.scan_source_sync(source_id)
 
         settings = self.settings_repo.get_all()
         include_hidden = bool(settings.get("scan_hidden_files", False))
@@ -1104,6 +1146,23 @@ class ScanManager:
             self.items_repo.mark_availability([item_id], "missing")
             return {"status": "missing", "item": self.items_repo.get_detail(item_id)}
 
+        # WordPress Markdown Archive Kit vaults are manifest-driven; ignore Obsidian/index noise
+        if root.is_dir() and detect_wordpress_archive(root) is not None:
+            root_resolved = root.resolve()
+            all_touched = list(changed_paths) + list(deleted_paths) + [p for pair in moved_pairs for p in pair]
+            relevant = False
+            for raw_p in all_touched:
+                try:
+                    rel = Path(raw_p).resolve().relative_to(root_resolved).as_posix().lower()
+                except (OSError, ValueError):
+                    continue
+                if rel == "metadata/manifest.json" or rel.startswith(("posts/", "drafts/", "metadata/comments/", "metadata/text/")):
+                    relevant = True
+                    break
+            if not relevant:
+                return {"skipped_irrelevant_wp_archive_events": True}
+            return self.scan_source_sync(source_id)
+
         settings = self.settings_repo.get_all()
         use_exiftool = bool(settings.get("use_exiftool", True))
         gen_thumbs = bool(settings.get("generate_thumbnails", True))
@@ -1301,3 +1360,168 @@ class ScanManager:
             stats["sub_items"] += self.items_repo.insert_auto_children_batch(child_records)
 
         return item_id
+
+    def _scan_wordpress_archive_sync(
+        self,
+        *,
+        source: dict[str, Any],
+        root: Path,
+        job_id: str,
+        wp_det: dict[str, Any],
+        stats: dict[str, Any],
+        cancel_event: threading.Event,
+        gen_thumbs: bool,
+    ) -> dict[str, Any]:
+        """Manifest-driven incremental scanner for WordPress Markdown Archive Kit folders."""
+        source_id = source["id"]
+        manifest = wp_det["manifest"]
+        site_url = str(wp_det.get("site") or "")
+        entries = [e for e in (manifest.get("items") or []) if isinstance(e, dict) and e.get("wordpress_id") is not None]
+        folder_map = source.get("folder_domain_map") or {}
+        include_drafts = folder_map.get("__include_drafts", True) is not False
+        default_domain = (source.get("default_domain") or "").strip() or "Creative & Publishing"
+        default_tags = [str(t).strip() for t in (source.get("default_tags") or []) if str(t).strip()]
+
+        media_inventory = load_media_inventory(root, manifest)
+        existing_by_key = self.items_repo.list_wp_archive_items_by_source(source_id)
+
+        stats["discovered"] = len(entries)
+        stats["wordpress_archive"] = {
+            "site": site_url,
+            "site_name": wp_det.get("site_name") or "",
+            "checksum_mismatches": 0,
+            "drafts_skipped": 0,
+        }
+        self.jobs_repo.update(job_id, payload_patch=stats)
+
+        for idx, entry in enumerate(entries, 1):
+            if cancel_event.is_set() or self._stopped:
+                self.jobs_repo.update(job_id, status="cancelled", payload_patch=stats)
+                return self.jobs_repo.get(job_id) or stats
+
+            status_raw = str(entry.get("status") or "publish").strip().lower()
+            is_public = bool(entry.get("public", status_raw == "publish"))
+            if not include_drafts and (not is_public or status_raw != "publish"):
+                stats["wordpress_archive"]["drafts_skipped"] += 1
+                stats["processed"] = idx
+                continue
+
+            try:
+                parsed = parse_manifest_item(
+                    root,
+                    entry,
+                    site_url=site_url,
+                    media_inventory=media_inventory,
+                )
+            except Exception as exc:
+                logger.warning("WordPress archive item parse failed (wp_id=%s): %s", entry.get("wordpress_id"), exc)
+                stats["failed"] += 1
+                stats["processed"] = idx
+                continue
+
+            if parsed.local_checksum_mismatch:
+                stats["wordpress_archive"]["checksum_mismatches"] += 1
+
+            key = (parsed.site_url, parsed.wordpress_id)
+            existing = existing_by_key.get(key)
+
+            # Fast incremental skip when per-article hash & path are unchanged
+            if (
+                existing is not None
+                and existing.get("content_hash") == parsed.content_hash
+                and existing.get("canonical_path") == parsed.canonical_path
+                and existing.get("availability") == "available"
+            ):
+                stats["skipped"] += 1
+                stats["processed"] = idx
+                if idx % 25 == 0:
+                    self.jobs_repo.update(job_id, payload_patch=stats)
+                continue
+
+            is_update = existing is not None
+            was_moved = bool(existing and existing.get("canonical_path") != parsed.canonical_path)
+            target_domain = (
+                existing["domain"]
+                if (existing and existing.get("domain_source") == "manual")
+                else default_domain
+            )
+            target_domain_source = (
+                "manual" if (existing and existing.get("domain_source") == "manual") else "signature"
+            )
+
+            all_tags = [t.to_dict() for t in parsed.tags]
+            for dt in default_tags:
+                all_tags.append({"tag_type": "keyword", "value": dt, "source": "folder_rule", "verified": False})
+
+            item_id = self.items_repo.upsert_scanned_item(
+                existing_item_id=existing["id"] if existing else None,
+                source_id=source_id,
+                parent_item_id=None,
+                content_hash=parsed.content_hash,
+                sidecar_hash=parsed.comments_sha256,
+                canonical_path=parsed.canonical_path,
+                title=parsed.title,
+                extension=".md",
+                mime_type="text/markdown",
+                file_size=parsed.file_size,
+                file_mtime=parsed.file_mtime,
+                extraction_status="ready",
+                extractor_name="wordpress_markdown_archive",
+                warning=parsed.warning,
+                domain=target_domain,
+                domain_source=target_domain_source,
+                content_type=parsed.content_type,
+                source_platform="wordpress",
+                privacy_label=parsed.privacy_label,
+                primary_date=parsed.primary_date,
+                primary_date_type=parsed.primary_date_type,
+                word_count=parsed.word_count,
+                duration_seconds=None,
+                metadata=parsed.metadata,
+                dates=[d.to_dict() for d in parsed.dates],
+                locations=[],
+                tags=all_tags,
+                chunks=[c.to_dict() for c in parsed.chunks],
+                track_points=[],
+            )
+
+            self.items_repo.upsert_article_body(
+                item_id,
+                format=SUPPORTED_MANIFEST_FORMAT,
+                site_url=parsed.site_url,
+                wordpress_id=parsed.wordpress_id,
+                markdown_body=parsed.markdown_body,
+                comments=parsed.comments,
+                embeds=parsed.embeds,
+                links=parsed.links,
+                media_map=parsed.media_map,
+                body_sha256=parsed.body_sha256,
+                text_sha256=parsed.text_sha256,
+                comments_sha256=parsed.comments_sha256,
+                source_html_sha256=parsed.source_html_sha256,
+                file_sha256=parsed.file_sha256,
+                local_checksum_mismatch=parsed.local_checksum_mismatch,
+            )
+
+            # Generate lightweight thumbnail for featured image (in-place asset, zero asset copy)
+            featured_rel = parsed.metadata.get("featured_image")
+            if gen_thumbs and featured_rel:
+                feat_p = (root.resolve() / str(featured_rel)).resolve()
+                if feat_p.is_relative_to(root.resolve()) and feat_p.is_file() and feat_p.suffix.lower() in PHOTO_EXTENSIONS:
+                    thumb_dest = self.storage.thumbnails_dir / f"{parsed.content_hash.replace(':', '_')}.jpg"
+                    if not thumb_dest.exists():
+                        generate_thumbnail(feat_p, thumb_dest, max_dim=600)
+
+            if was_moved:
+                stats["moved"] += 1
+            if is_update:
+                stats["updated"] += 1
+            else:
+                stats["added"] += 1
+            stats["processed"] = idx
+            if idx % 20 == 0:
+                self.jobs_repo.update(job_id, payload_patch=stats)
+
+        self.sources_repo.mark_scanned(source_id, utc_now_iso())
+        self.jobs_repo.update(job_id, status="completed", payload_patch=stats)
+        return self.jobs_repo.get(job_id) or stats

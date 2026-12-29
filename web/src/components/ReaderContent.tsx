@@ -17,6 +17,7 @@ import {
 import { formatBytes, formatDuration, type ItemDetail } from '../api/client';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { MiniMapPreview } from './MiniMapPreview';
+import { WordPressArticleRenderer } from './WordPressArticleRenderer';
 import {
   formatReadableDate,
   formatShortDate,
@@ -801,6 +802,17 @@ export function ReaderContent({
     );
   }
 
+  // RICH WORDPRESS MARKDOWN ARCHIVE ARTICLE VIEW
+  if (item.article_body && item.article_body.markdown_body !== undefined) {
+    return (
+      <WordPressArticleRenderer
+        item={item}
+        highlightQuery={highlightQuery}
+        onOpenItem={onOpenItem}
+      />
+    );
+  }
+
   // ARTICLE / BLOG POST / NOTE / DOCUMENT / SOCIAL POST / AUDIO TRANSCRIPT VIEW
   const linkedMediaUris: string[] = Array.isArray(item.metadata?.media_uris)
     ? (item.metadata.media_uris as unknown[]).filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
@@ -808,7 +820,14 @@ export function ReaderContent({
 
   const hasTimedChunks = item.chunks.some((c) => c.start_time_sec != null);
   const fullText = item.chunks.map((c) => c.text).join('\n\n');
-  const useMarkdown = !hasTimedChunks && linkedMediaUris.length === 0 && looksLikeMarkdown(item, fullText);
+  const useMarkdown = !hasTimedChunks && looksLikeMarkdown(item, fullText);
+  const markdownText = linkedMediaUris.length > 0
+    ? fullText
+        .split('\n')
+        .filter((ln) => !/^(?:Media(?:\s*\(\d+\))?|Video):\s+\S+/i.test(ln.trim()))
+        .join('\n')
+        .trim()
+    : fullText;
   const rawParagraphs = fullText
     .split(/\n{2,}/)
     .map((p) => p.trim())
@@ -925,7 +944,7 @@ export function ReaderContent({
             ))}
           </div>
         ) : useMarkdown ? (
-          <MarkdownRenderer content={fullText} highlightQuery={highlightQuery} />
+          markdownText && <MarkdownRenderer content={markdownText} highlightQuery={highlightQuery} />
         ) : (
           paragraphs.length > 0 && (
             <div className="space-y-4 text-[15px] leading-7 text-stone-800">

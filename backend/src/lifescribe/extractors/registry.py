@@ -59,6 +59,7 @@ from lifescribe.extractors.vault_exports import (
     OpmlAndSmsExtractor,
     WordPressWxrExtractor,
 )
+from lifescribe.extractors.wordpress_archive import WordPressMarkdownArchiveExtractor
 
 LEGACY_CONVERSION_GUIDANCE: dict[str, tuple[str, str, str]] = {
     # ext -> (content_type, source_platform, conversion_guidance)
@@ -131,6 +132,7 @@ class ExtractorRegistry:
         defaults: list[BaseExtractor] = extractors if extractors is not None else [
             GoogleTimelineExtractor(),
             KmlLocationExtractor(),
+            WordPressMarkdownArchiveExtractor(),
             WordPressWxrExtractor(),
             InstagramExportExtractor(),
             FacebookExportExtractor(),
@@ -223,6 +225,7 @@ def get_capabilities() -> dict[str, Any]:
         "extractors": [
             "google_timeline",
             "kml_location",
+            "wordpress_markdown_archive",
             "wordpress_wxr",
             "instagram_export",
             "facebook_export",

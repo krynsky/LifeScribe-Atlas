@@ -535,7 +535,7 @@ def get_audio(request: Request, item_id: str) -> FileResponse:
 
 @router.get("/{item_id}/media/{media_index}")
 def get_linked_media(request: Request, item_id: str, media_index: int) -> FileResponse:
-    """Serve a linked photo or video referenced in metadata.media_uris (e.g. Instagram Posts, Stories, Reels, Threads)."""
+    """Serve a linked photo, video, or audio file referenced in metadata.media_uris (e.g. Instagram, WordPress Archive)."""
     rt = request.app.state.runtime
     item = rt.items.get_detail(item_id)
     if not item:
@@ -551,7 +551,7 @@ def get_linked_media(request: Request, item_id: str, media_index: int) -> FileRe
     if not rel_uri or not source_root:
         raise HTTPException(status_code=404, detail="Linked media unavailable.")
 
-    allowed_exts = PHOTO_EXTENSIONS | VIDEO_EXTENSIONS
+    allowed_exts = PHOTO_EXTENSIONS | VIDEO_EXTENSIONS | AUDIO_EXTENSIONS | {".svg"}
     target: Path | None = None
     try:
         root_p = Path(source_root).resolve()
@@ -582,9 +582,18 @@ def get_linked_media(request: Request, item_id: str, media_index: int) -> FileRe
         ".jpeg": "image/jpeg",
         ".png": "image/png",
         ".gif": "image/gif",
+        ".svg": "image/svg+xml",
         ".mp4": "video/mp4",
+        ".webm": "video/webm",
         ".mov": "video/quicktime",
         ".m4v": "video/x-m4v",
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+        ".wav": "audio/wav",
+        ".ogg": "audio/ogg",
+        ".flac": "audio/flac",
+        ".aac": "audio/aac",
+        ".opus": "audio/opus",
     }
     mime = explicit_mimes.get(ext) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     return FileResponse(target, media_type=mime, filename=target.name)

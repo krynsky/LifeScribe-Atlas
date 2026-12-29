@@ -24,7 +24,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { api, formatBytes, type FolderPreview, type SourceRecord } from '../api/client';
+import { api, formatBytes, type FolderPreview, type SourceRecord, type WordPressMigrationPreview } from '../api/client';
 import { DomainBadge } from '../components/Badges';
 import { DemoReadOnlyBanner } from '../components/DemoReadOnlyBanner';
 import { LocalBrowserModal } from '../components/LocalBrowserModal';
@@ -51,6 +51,8 @@ export function SourcesPage() {
   const [defaultTags, setDefaultTags] = useState('');
   const [folderMap, setFolderMap] = useState<Record<string, string>>({});
   const [watchEnabled, setWatchEnabled] = useState(true);
+  const [includeDrafts, setIncludeDrafts] = useState(true);
+  const [wpMigrationPreview, setWpMigrationPreview] = useState<WordPressMigrationPreview | null>(null);
   const [deletePolicy, setDeletePolicy] = useState<'auto_delete' | 'keep_missing'>('auto_delete');
   const [tagImportPolicy, setTagImportPolicy] = useState<'auto_clean' | 'stage_review' | 'known_only' | 'ignore_all'>('auto_clean');
   const [editingSource, setEditingSource] = useState<SourceRecord | null>(null);
@@ -151,9 +153,12 @@ export function SourcesPage() {
         watch_enabled: watchEnabled,
         delete_policy: deletePolicy,
         tag_import_policy: tagImportPolicy,
+        include_drafts: includeDrafts,
       }),
     onSuccess: () => {
       setPreview(null);
+      setWpMigrationPreview(null);
+      setIncludeDrafts(true);
       setRootPath('');
       setSourceName('');
       setDefaultDomain('');
@@ -173,6 +178,39 @@ export function SourcesPage() {
     mutationFn: (sourceId: string) => api.scanSource(sourceId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['jobs'] });
+    },
+  });
+
+  const wpMigrationPreviewMutation = useMutation({
+    mutationFn: (legacySourceId: string) =>
+      api.previewWordPressMigration({
+        archive_root_path: preview?.root_path || rootPath.trim(),
+        legacy_source_id: legacySourceId,
+      }),
+    onSuccess: (data) => {
+      setWpMigrationPreview(data);
+    },
+  });
+
+  const wpMigrationExecuteMutation = useMutation({
+    mutationFn: (legacySourceId: string) =>
+      api.executeWordPressMigration({
+        archive_root_path: preview?.root_path || rootPath.trim(),
+        legacy_source_id: legacySourceId,
+        new_source_name: sourceName.trim() || preview?.wordpress_archive?.site_name || preview?.suggested_name,
+        retire_legacy_source: true,
+        include_drafts: includeDrafts,
+      }),
+    onSuccess: () => {
+      setPreview(null);
+      setWpMigrationPreview(null);
+      setRootPath('');
+      setSourceName('');
+      qc.invalidateQueries({ queryKey: ['sources'] });
+      qc.invalidateQueries({ queryKey: ['watcher-status'] });
+      qc.invalidateQueries({ queryKey: ['system-status'] });
+      qc.invalidateQueries({ queryKey: ['items-search'] });
+      qc.invalidateQueries({ queryKey: ['items-facets'] });
     },
   });
 
@@ -372,7 +410,156 @@ export function SourcesPage() {
               </div>
             </div>
 
-            {preview.subfolders.length > 0 && (
+            {preview.wordpress_archive && (
+              <div
+                className={`rounded-xl border p-4 text-xs ${
+                  preview.wordpress_archive.valid
+                    ? 'border-teal-200 bg-teal-50/70 text-teal-950'
+                    : 'border-rose-200 bg-rose-50 text-rose-900'
+                }`}
+              >
+                {preview.wordpress_archive.valid ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-teal-950">
+                          WordPress Markdown Archive Detected — {preview.wordpress_archive.site_name}
+                        </div>
+                        <div className="text-[11px] text-teal-800">
+                          {preview.wordpress_archive.site} · Format: <span className="font-mono">{preview.wordpress_archive.format}</span> v{preview.wordpress_archive.version}
+                          {preview.wordpress_archive.min_year && preview.wordpress_archive.max_year
+                            ? ` · ${preview.wordpress_archive.min_year}–${preview.wordpress_archive.max_year}`
+                            : ''}
+                        </div>
+                      </div>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-800">
+                        <input
+                          type="checkbox"
+                          checked={includeDrafts}
+                          onChange={(e) => setIncludeDrafts(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-stone-300 text-teal-700"
+                        />
+                        Include drafts &amp; private posts
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                      <div className="rounded-lg bg-white/80 px-2.5 py-1.5">
+                        <div className="text-[10px] text-stone-500">Published</div>
+                        <div className="font-mono text-sm font-semibold text-stone-900">
+                          {(preview.wordpress_archive.published_count ?? 0).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white/80 px-2.5 py-1.5">
+                        <div className="text-[10px] text-stone-500">Drafts / Private</div>
+                        <div className="font-mono text-sm font-semibold text-stone-900">
+                          {((preview.wordpress_archive.draft_count ?? 0) + (preview.wordpress_archive.private_count ?? 0)).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white/80 px-2.5 py-1.5">
+                        <div className="text-[10px] text-stone-500">Local Media</div>
+                        <div className="font-mono text-sm font-semibold text-stone-900">
+                          {(preview.wordpress_archive.available_media_count ?? 0).toLocaleString()}
+                          {(preview.wordpress_archive.missing_media_count ?? 0) > 0 && (
+                            <span className="ml-1 text-[10px] text-amber-700">
+                              ({preview.wordpress_archive.missing_media_count} missing)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white/80 px-2.5 py-1.5">
+                        <div className="text-[10px] text-stone-500">Comments</div>
+                        <div className="font-mono text-sm font-semibold text-stone-900">
+                          {(preview.wordpress_archive.comments_count ?? 0).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white/80 px-2.5 py-1.5">
+                        <div className="text-[10px] text-stone-500">Embeds (YT / X)</div>
+                        <div className="font-mono text-sm font-semibold text-stone-900">
+                          {(preview.wordpress_archive.youtube_count ?? 0)} / {(preview.wordpress_archive.social_count ?? 0)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-teal-800">
+                      Manifest-driven import: assets remain in place in your Obsidian folder (zero duplication), and supporting indexes/JSON/HTML files are excluded from becoming standalone items.
+                    </p>
+
+                    {preview.wordpress_archive.legacy_xml_sources && preview.wordpress_archive.legacy_xml_sources.length > 0 && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50/90 p-3 text-amber-950">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-semibold">Existing WordPress XML Import Detected</div>
+                            <div className="text-[11px] text-amber-800">
+                              Upgrade in-place to preserve existing Atlas item IDs, tags, concepts, people links, and notes without duplicates.
+                            </div>
+                          </div>
+                          {preview.wordpress_archive.legacy_xml_sources.map((ls) => (
+                            <button
+                              key={ls.id}
+                              type="button"
+                              onClick={() => wpMigrationPreviewMutation.mutate(ls.id)}
+                              disabled={wpMigrationPreviewMutation.isPending}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                            >
+                              {wpMigrationPreviewMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              Preview Migration from &ldquo;{ls.name}&rdquo; ({ls.item_count} items)
+                            </button>
+                          ))}
+                        </div>
+
+                        {wpMigrationPreview && (
+                          <div className="mt-3 space-y-2 border-t border-amber-200 pt-3 text-[11px]">
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                              <div className="rounded bg-white px-2 py-1">
+                                Matched in-place: <strong className="font-mono">{wpMigrationPreview.summary.matched_count}</strong>
+                              </div>
+                              <div className="rounded bg-white px-2 py-1">
+                                New in archive: <strong className="font-mono">{wpMigrationPreview.summary.new_in_archive_count}</strong>
+                              </div>
+                              <div className="rounded bg-white px-2 py-1">
+                                Unmatched XML: <strong className="font-mono">{wpMigrationPreview.summary.unmatched_existing_count}</strong>
+                              </div>
+                              <div className="rounded bg-white px-2 py-1">
+                                Preserved tags/people: <strong className="font-mono">{wpMigrationPreview.preserved_associations.tags} / {wpMigrationPreview.preserved_associations.people}</strong>
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setWpMigrationPreview(null)}
+                                className="rounded-md border border-stone-300 bg-white px-2.5 py-1 text-stone-700 hover:bg-stone-50"
+                              >
+                                Close Preview
+                              </button>
+                              <button
+                                type="button"
+                                disabled={wpMigrationExecuteMutation.isPending}
+                                onClick={() => wpMigrationExecuteMutation.mutate(wpMigrationPreview.legacy_source.id)}
+                                className="inline-flex items-center gap-1.5 rounded-md bg-amber-700 px-3 py-1 font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                              >
+                                {wpMigrationExecuteMutation.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
+                                Migrate {wpMigrationPreview.summary.matched_count} Posts In-Place
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                    <div>
+                      <div className="font-semibold">Invalid WordPress Markdown Archive</div>
+                      <p className="mt-0.5">{preview.wordpress_archive.error}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {preview.subfolders.length > 0 && !preview.wordpress_archive?.valid && (
               <div>
                 <div className="mb-2 text-xs font-semibold text-stone-800">
                   Proposed Folder-to-Domain Mapping
@@ -460,7 +647,11 @@ export function SourcesPage() {
                 <button
                   type="button"
                   onClick={() => createMutation.mutate()}
-                  disabled={createMutation.isPending || Boolean(preview.has_overlap)}
+                  disabled={
+                    createMutation.isPending ||
+                    Boolean(preview.has_overlap) ||
+                    Boolean(preview.wordpress_archive && !preview.wordpress_archive.valid)
+                  }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-50"
                 >
                   {createMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -546,9 +737,9 @@ export function SourcesPage() {
                         },
                         {
                           category: 'Social Media, Blogs & Web',
-                          count: 5,
+                          count: 6,
                           sources:
-                            'Instagram & Threads exports (with cross-post dedup), Facebook exports, Twitter/X archives, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML',
+                            'Instagram & Threads exports (with cross-post dedup), Facebook exports, Twitter/X archives, WordPress Markdown Archive Kit vaults, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML',
                         },
                         {
                           category: 'Photos, Video & Transcripts',

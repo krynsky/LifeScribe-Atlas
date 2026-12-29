@@ -12,6 +12,11 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from lifescribe.classify.rules import preview_folder
+from lifescribe.extractors.wordpress_archive import (
+    build_xml_migration_preview,
+    execute_xml_to_archive_migration,
+    preview_wordpress_archive,
+)
 
 router = APIRouter(prefix="/api", tags=["sources"])
 
@@ -34,6 +39,15 @@ class SourceCreateRequest(BaseModel):
     delete_policy: str | None = Field(default=None, max_length=40)
     tag_import_policy: str = Field(default="auto_clean", max_length=40)
     allow_overlap: bool = False
+    include_drafts: bool = True
+
+
+class WordPressMigrationRequest(BaseModel):
+    archive_root_path: str = Field(min_length=1, max_length=4096)
+    legacy_source_id: str = Field(min_length=1, max_length=100)
+    new_source_name: str | None = Field(default=None, max_length=200)
+    retire_legacy_source: bool = True
+    include_drafts: bool = True
 
 
 def _find_source_overlaps(candidate_root: Path, existing_sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -95,6 +109,24 @@ def preview_source_folder(request: Request, body: FolderPreviewRequest) -> dict[
     overlaps = _find_source_overlaps(candidate_root, rt.sources.list_sources())
     result["overlaps"] = overlaps
     result["has_overlap"] = bool(overlaps)
+    wp_archive = preview_wordpress_archive(candidate_root)
+    if wp_archive is not None:
+        result["wordpress_archive"] = wp_archive
+        if wp_archive.get("valid"):
+            result["suggested_domain"] = "Creative & Publishing"
+            # Check if an existing WordPress XML source can be migrated in-place
+            with rt.db.read() as conn:
+                legacy_rows = conn.execute(
+                    """
+                    SELECT s.id, s.name, s.root_path, COUNT(i.id) AS item_count
+                    FROM sources s
+                    JOIN items i ON i.source_id = s.id
+                    WHERE i.source_platform = 'wordpress' AND i.extractor_name = 'wordpress_wxr'
+                    GROUP BY s.id
+                    """
+                ).fetchall()
+            if legacy_rows:
+                wp_archive["legacy_xml_sources"] = [dict(r) for r in legacy_rows]
     return result
 
 
@@ -139,12 +171,15 @@ def create_source(request: Request, body: SourceCreateRequest) -> dict[str, Any]
             )
 
     effective_delete_policy = body.delete_policy or str(rt.settings.get("default_delete_policy", "auto_delete"))
+    folder_map = dict(body.folder_domain_map or {})
+    if preview_wordpress_archive(root) is not None:
+        folder_map["__include_drafts"] = body.include_drafts
     source = rt.sources.create(
         name=body.name or root.name,
         root_path=str(root),
         mode="reference",
         default_domain=body.default_domain,
-        folder_domain_map=body.folder_domain_map,
+        folder_domain_map=folder_map,
         default_tags=body.default_tags,
         watch_enabled=body.watch_enabled,
         delete_policy=effective_delete_policy,
@@ -199,6 +234,42 @@ def trigger_scan(request: Request, source_id: str) -> dict[str, Any]:
     if not rt.sources.get(source_id):
         raise HTTPException(status_code=404, detail="Source not found.")
     return rt.scanner.enqueue_scan(source_id)
+
+
+@router.post("/sources/wordpress-archive/migration-preview")
+def preview_wp_xml_migration(request: Request, body: WordPressMigrationRequest) -> dict[str, Any]:
+    rt = request.app.state.runtime
+    try:
+        return build_xml_migration_preview(
+            rt.db,
+            Path(body.archive_root_path),
+            body.legacy_source_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/sources/wordpress-archive/migrate")
+def run_wp_xml_migration(request: Request, body: WordPressMigrationRequest) -> dict[str, Any]:
+    rt = request.app.state.runtime
+    gen_thumbs = bool(rt.settings.get("generate_thumbnails", True))
+    try:
+        result = execute_xml_to_archive_migration(
+            db=rt.db,
+            items_repo=rt.items,
+            sources_repo=rt.sources,
+            storage=rt.storage,
+            archive_root=Path(body.archive_root_path),
+            legacy_source_id=body.legacy_source_id,
+            new_source_name=body.new_source_name,
+            retire_legacy_source=body.retire_legacy_source,
+            include_drafts=body.include_drafts,
+            gen_thumbs=gen_thumbs,
+        )
+        rt.watcher.sync_sources()
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.post("/uploads")

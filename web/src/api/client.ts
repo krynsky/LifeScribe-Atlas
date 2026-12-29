@@ -117,6 +117,85 @@ export interface FolderPreview {
     relation: 'same' | 'child_of' | 'parent_of';
   }[];
   has_overlap?: boolean;
+  wordpress_archive?: WordPressArchivePreview;
+}
+
+export interface WordPressArchivePreview {
+  detected: boolean;
+  valid: boolean;
+  format: string;
+  version?: number | null;
+  site?: string;
+  site_name?: string;
+  total_items?: number;
+  published_count?: number;
+  draft_count?: number;
+  private_count?: number;
+  page_count?: number;
+  comments_count?: number;
+  youtube_count?: number;
+  social_count?: number;
+  available_media_count?: number;
+  missing_media_count?: number;
+  missing_notes_count?: number;
+  min_year?: number | null;
+  max_year?: number | null;
+  error?: string | null;
+  legacy_xml_sources?: { id: string; name: string; root_path: string; item_count: number }[];
+}
+
+export interface WordPressMigrationPreview {
+  site: string;
+  site_name: string;
+  archive_root: string;
+  legacy_source: { id: string; name: string; root_path: string; total_items: number };
+  summary: {
+    matched_count: number;
+    new_in_archive_count: number;
+    unmatched_existing_count: number;
+    parent_summary_count: number;
+    duplicate_wpid_conflicts: number;
+    title_changes_count: number;
+  };
+  preserved_associations: {
+    tags: number;
+    concepts: number;
+    people: number;
+    manual_domains: number;
+    user_notes: number;
+  };
+  safe_to_migrate: boolean;
+}
+
+export interface WordPressComment {
+  id: string;
+  parent: string;
+  type: string;
+  approved: string;
+  author: string;
+  author_url: string;
+  date: string;
+  date_gmt: string;
+  content: string;
+}
+
+export interface ArticleBody {
+  format: string;
+  site_url: string;
+  wordpress_id: number | null;
+  markdown_body: string;
+  comments: WordPressComment[];
+  embeds: Record<string, unknown>[];
+  links: number[];
+  resolved_links: Record<string, { item_id: string; title: string; primary_date: string | null }>;
+  media_map: Record<string, unknown>[];
+  body_sha256: string;
+  text_sha256: string;
+  comments_sha256: string;
+  source_html_sha256: string;
+  file_sha256: string;
+  local_checksum_mismatch: boolean;
+  updated_at: string;
 }
 
 export interface JobRecord {
@@ -239,6 +318,7 @@ export interface ItemDetail extends ItemSummary {
     primary_date: string | null;
     word_count: number;
   }[];
+  article_body?: ArticleBody | null;
 }
 
 export interface SearchItemsResponse {
@@ -2501,8 +2581,34 @@ export const api = {
     watch_enabled?: boolean;
     delete_policy?: 'auto_delete' | 'keep_missing';
     tag_import_policy?: 'auto_clean' | 'stage_review' | 'known_only' | 'ignore_all';
+    include_drafts?: boolean;
   }) =>
     apiFetch<{ source: SourceRecord; job: JobRecord | null }>('/api/sources', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  previewWordPressMigration: (payload: {
+    archive_root_path: string;
+    legacy_source_id: string;
+  }) =>
+    apiFetch<WordPressMigrationPreview>('/api/sources/wordpress-archive/migration-preview', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  executeWordPressMigration: (payload: {
+    archive_root_path: string;
+    legacy_source_id: string;
+    new_source_name?: string;
+    retire_legacy_source?: boolean;
+    include_drafts?: boolean;
+  }) =>
+    apiFetch<{
+      new_source: SourceRecord;
+      migrated_count: number;
+      added_count: number;
+      removed_parent_summaries: number;
+      retired_legacy_source: boolean;
+    }>('/api/sources/wordpress-archive/migrate', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

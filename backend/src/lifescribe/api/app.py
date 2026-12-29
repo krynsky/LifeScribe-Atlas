@@ -123,7 +123,7 @@ def create_app(
 
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if allow_local_embed:
             frame_ancestors = (
                 "frame-ancestors 'self' "
@@ -135,13 +135,19 @@ def create_app(
             response.headers["X-Frame-Options"] = "DENY"
             frame_ancestors = "frame-ancestors 'none'"
         response.headers["Cache-Control"] = "no-store"
+        embed_frame_allowlist = (
+            "https://www.youtube-nocookie.com https://www.youtube.com "
+            "https://platform.twitter.com https://syndication.twitter.com "
+            "https://player.vimeo.com"
+        )
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "img-src 'self' data: blob: https://tiles.openfreemap.org https://server.arcgisonline.com https://*.tile.opentopomap.org; "
+            "img-src 'self' data: blob: https://tiles.openfreemap.org https://server.arcgisonline.com https://*.tile.opentopomap.org https://i.ytimg.com; "
             "style-src 'self' 'unsafe-inline'; "
             "script-src 'self' blob:; "
             "worker-src 'self' blob:; "
-            "child-src 'self' blob:; "
+            f"frame-src 'self' {embed_frame_allowlist}; "
+            f"child-src 'self' blob: {embed_frame_allowlist}; "
             "connect-src 'self' data: blob: https://tiles.openfreemap.org https://server.arcgisonline.com https://*.tile.opentopomap.org; "
             f"{frame_ancestors}; object-src 'none'; base-uri 'none'"
         )
