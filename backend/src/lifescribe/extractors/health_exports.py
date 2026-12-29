@@ -1262,7 +1262,18 @@ class CcdaMedicalRecordExtractor(BaseExtractor):
             else:
                 continue
 
+            parent_map = {child: parent for parent in sec.iter() for child in parent}
+
             for obs in sec.findall(".//hl7:observation", _HL7_NS) + sec.findall(".//hl7:substanceAdministration", _HL7_NS) + sec.findall(".//hl7:procedure", _HL7_NS):
+                cur: ET.Element | None = obs
+                is_negated = False
+                while cur is not None:
+                    if (cur.attrib.get("negationInd") or "").strip().lower() == "true":
+                        is_negated = True
+                        break
+                    cur = parent_map.get(cur)
+                if is_negated:
+                    continue
                 code_el = obs.find("hl7:code", _HL7_NS)
                 name = ""
                 code_s = ""

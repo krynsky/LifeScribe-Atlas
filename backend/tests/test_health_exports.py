@@ -225,3 +225,91 @@ def test_health_repository_canonical_merge(tmp_path: Path) -> None:
     assert merged[0]["steps"] == 9500
     assert merged[0]["weight_kg"] == 85.4  # Wyze beats Google Health for body comp
     assert merged[0]["body_fat_pct"] == 22.1
+
+
+def test_ccda_skips_negated_observations(tmp_path: Path) -> None:
+    ccda_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <ClinicalDocument xmlns="urn:hl7-org:v3">
+      <component>
+        <structuredBody>
+          <component>
+            <section>
+              <title>Allergies</title>
+              <entry>
+                <act classCode="ACT" moodCode="EVN">
+                  <entryRelationship typeCode="SUBJ">
+                    <observation classCode="OBS" moodCode="EVN" negationInd="true">
+                      <code code="ASSERTION" displayName="Assertion"/>
+                      <statusCode code="completed"/>
+                      <effectiveTime value="20260115"/>
+                      <value code="416098002" displayName="Drug allergy"/>
+                    </observation>
+                  </entryRelationship>
+                </act>
+              </entry>
+              <entry>
+                <act classCode="ACT" moodCode="EVN" negationInd="true">
+                  <entryRelationship typeCode="SUBJ">
+                    <observation classCode="OBS" moodCode="EVN">
+                      <code code="ASSERTION" displayName="Assertion"/>
+                      <statusCode code="completed"/>
+                      <effectiveTime value="20260115"/>
+                      <value code="419511003" displayName="Food allergy"/>
+                    </observation>
+                  </entryRelationship>
+                </act>
+              </entry>
+              <entry>
+                <act classCode="ACT" moodCode="EVN">
+                  <entryRelationship typeCode="SUBJ">
+                    <observation classCode="OBS" moodCode="EVN" negationInd="false">
+                      <code code="ASSERTION" displayName="Assertion"/>
+                      <statusCode code="completed"/>
+                      <effectiveTime value="20260115"/>
+                      <value code="91936005" displayName="Penicillin allergy"/>
+                    </observation>
+                  </entryRelationship>
+                </act>
+              </entry>
+              <entry>
+                <observation classCode="OBS" moodCode="EVN">
+                  <code code="ASSERTION" displayName="Assertion"/>
+                  <statusCode code="completed"/>
+                  <effectiveTime value="20260116"/>
+                  <value code="256259004" displayName="Pollen allergy"/>
+                </observation>
+              </entry>
+            </section>
+          </component>
+          <component>
+            <section>
+              <title>Immunizations</title>
+              <entry>
+                <substanceAdministration classCode="SBADM" moodCode="EVN" negationInd="true">
+                  <effectiveTime value="20260115"/>
+                  <consumable>
+                    <manufacturedProduct>
+                      <manufacturedMaterial>
+                        <code code="141" displayName="Influenza Vaccine"/>
+                      </manufacturedMaterial>
+                    </manufacturedProduct>
+                  </consumable>
+                </substanceAdministration>
+              </entry>
+            </section>
+          </component>
+        </structuredBody>
+      </component>
+    </ClinicalDocument>
+    """
+    xml_path = tmp_path / "ccda_negated.xml"
+    xml_path.write_text(ccda_xml, encoding="utf-8")
+
+    ext = CcdaMedicalRecordExtractor()
+    assert ext.can_handle(xml_path, ccda_xml.encode("utf-8"))
+    res = ext.extract(xml_path)
+
+    allergies = [r for r in res.health_clinical_records if r.record_type == "allergy"]
+    assert [r.name for r in allergies] == ["Penicillin allergy", "Pollen allergy"]
+    immunizations = [r for r in res.health_clinical_records if r.record_type == "immunization"]
+    assert immunizations == []
