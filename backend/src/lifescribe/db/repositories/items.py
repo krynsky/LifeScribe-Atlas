@@ -92,9 +92,14 @@ def build_fts_query(raw_query: str) -> str:
     return " AND ".join(tokens)
 
 
-def rebuild_item_fts(conn: sqlite3.Connection, item_id: str) -> None:
-    """Rebuild all FTS5 rows for a single item from its current chunks, title, domain, and tags."""
-    conn.execute("DELETE FROM chunks_fts WHERE item_id = ?", (item_id,))
+def rebuild_item_fts(conn: sqlite3.Connection, item_id: str, *, is_new: bool = False) -> None:
+    """Rebuild all FTS5 rows for a single item from its current chunks, title, domain, and tags.
+
+    Pass ``is_new=True`` for newly inserted items to skip the unindexed ``DELETE FROM chunks_fts``
+    full-table scan (which otherwise becomes O(N^2) during large initial imports).
+    """
+    if not is_new:
+        conn.execute("DELETE FROM chunks_fts WHERE item_id = ?", (item_id,))
     item = conn.execute(
         "SELECT id, title, domain, content_type, canonical_path, user_notes FROM items WHERE id = ?",
         (item_id,),
@@ -664,7 +669,7 @@ class ItemsRepository:
                     ),
                 )
 
-            rebuild_item_fts(conn, item_id)
+            rebuild_item_fts(conn, item_id, is_new=(existing_item_id is None))
         return item_id
 
     def delete_auto_children(self, parent_item_id: str) -> None:
@@ -868,7 +873,7 @@ class ItemsRepository:
                                 chunk.get("end_time_sec"),
                             ),
                         )
-                    rebuild_item_fts(conn, item_id)
+                    rebuild_item_fts(conn, item_id, is_new=True)
                     inserted += 1
         return inserted
 

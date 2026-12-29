@@ -137,9 +137,19 @@ def resolve_sidecar_parents(sidecar_path: Path) -> list[Path]:
     return parents
 
 
+_SQLITE_INT64_MASK = 0x7FFF_FFFF_FFFF_FFFF
+
+
 def _stat_identity(st: os.stat_result) -> tuple[int | None, int | None]:
-    fdev = int(st.st_dev) if getattr(st, "st_dev", 0) else None
-    fino = int(st.st_ino) if getattr(st, "st_ino", 0) else None
+    """Return signed 63-bit-safe (st_dev, st_ino) values for SQLite INTEGER columns.
+
+    On Windows with Python 3.12+, st_dev is an unsigned 64-bit volume serial that can
+    exceed SQLite's signed 64-bit INTEGER max (2^63 - 1).
+    """
+    raw_dev = getattr(st, "st_dev", 0)
+    raw_ino = getattr(st, "st_ino", 0)
+    fdev = (int(raw_dev) & _SQLITE_INT64_MASK) if raw_dev else None
+    fino = (int(raw_ino) & _SQLITE_INT64_MASK) if raw_ino else None
     return fdev, fino
 
 
