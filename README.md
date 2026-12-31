@@ -95,7 +95,7 @@ LifeScribe Atlas organizes your personal digital footprint into two main sidebar
 
 ## 📦 Supported Formats & Data Sources
 
-LifeScribe Atlas includes **37 dedicated extractors** (plus 1 fallback inventory recorder) under `backend/src/lifescribe/extractors/` supporting **57 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance:
+LifeScribe Atlas includes **38 dedicated extractors** (plus 1 fallback inventory recorder) under `backend/src/lifescribe/extractors/` supporting **57 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance:
 
 | Category | Extractors | Supported Data Sources / Formats |
 |---|---:|---|
@@ -365,7 +365,7 @@ LifeScribe Atlas/
 ├── backend/src/lifescribe/
 │   ├── api/            # FastAPI app, runtime, and REST routers (analytics, chat, docs, finance, genealogy, health, items, people, profile, rules, search, sources, storage, taxonomy)
 │   ├── classify/       # Deterministic rules and AI suggestion queue
-│   ├── db/             # SQLite connection, sequential migrations (001–013), and repositories
+│   ├── db/             # SQLite connection, sequential migrations (001–014), and repositories
 │   ├── enrich/         # Background OCR, transcription, and embedding worker
 │   ├── export/         # One-way Obsidian Markdown exporter
 │   ├── extractors/     # Format extractors (Office, PST/MSG, SMS/Voice, social, finance, health, GEDCOM, offline geo)
@@ -405,4 +405,4 @@ LifeScribe Atlas/
 
 ## 📄 License
 
-MIT
+[MIT](LICENSE)

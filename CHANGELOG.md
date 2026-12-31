@@ -4,6 +4,33 @@ All notable changes to **LifeScribe Atlas** are documented in this file.
 
 ---
 
+## [0.4.3] — 2026-12-30
+
+### Fixed
+- **Multi-File Health Bundle Rescans**: Added companion dependency tracking (`find_health_bundle_companions()` / `resolve_health_bundle_anchor()`) for Oura, Withings, Google Health Takeout, and C-CDA IHE_XDM bundles so modifications, additions, moves, or deletions of companion CSV/XML files automatically trigger an in-place refresh of the owning anchor item (both on manual rescans and via the background watcher) while preserving stable item IDs and manual annotations.
+- **Overly Broad XML Exclusion**: Verified IHE_XDM C-CDA bundles case-insensitively (`_inspect_ccda_bundle()`) and excluded only verified `DOC*.XML` and `.XSL` bundle members so unrelated `METADATA.XML` files no longer hide neighboring exports such as WordPress WXR XML.
+- **WordPress Archive Single-Item Rescan**: Fixed a `NameError` in `ScanManager.rescan_item_sync()` when rescanning an item inside a WordPress Markdown Archive Kit source.
+- **Hybrid Search Filter Parity & Explicit Sort**: Compiled one shared filter predicate (`_build_search_where()`) across lexical search, semantic RRF hybrid search, and lexical fallback, forwarding all 22+ filters (`person_id`, `concept_id`, `month_day`, `extension`, `exclude_containers`, `include_children`, `has_notes`, `has_location`, etc.) before candidate limiting and honoring explicit user `sort` selections with deterministic tie-breakers.
+- **Stable Hybrid Search Pagination**: Eliminated drifting pagination totals (`80 → 160 → 200 → 0`) by delegating lexical fallback directly to full FTS5 pagination and using a fixed candidate cap (`200`) with `bounded_total` reporting when semantic vectors are active.
+- **Reader Truncation on Large Documents (>200 Chunks / Children)**: Added `match_chunk_id` to search results, window centering (`around_chunk_id` / `q`) and total/continuation metadata on `GET /api/items/{id}`, plus paginated `GET /api/items/{id}/chunks` and `/children` endpoints and "Load earlier / more sections" controls in Reader.
+- **Cross-Page Filter Preservation**: Added shared URL scope utilities (`filterScope.ts`) so navigating between Timeline, Map, and Reader preserves active person, concept, domain, content type, platform, country, and tag filters alongside date ranges.
+- **Extractor Capabilities & Documentation Sync**: Derived `get_capabilities()` dynamically from `ExtractorRegistry` (exposing all 38 dedicated extractors including the 9 health extractors) and synchronized counts across `README.md`, `docs/USER_GUIDE.md`, and `SourcesPage.tsx`.
+- **Settings Cleanup & Version Test**: Removed ~800 lines of disabled legacy Settings editors and an unconditional `api.getTags()` query; replaced the hardcoded `0.4.0` assertion in `tests/test_phase4.py` with a cross-manifest version consistency test (`pyproject.toml`, `__init__.py`, `web/package.json`, runtime API).
+- **Test Fixture Privacy Hygiene**: Replaced real-looking phone numbers, family names, and personal email addresses in test fixtures and code comments with clearly fictional sample data.
+
+### Performance
+- **Filtered Facets (−84% latency)**: Consolidated 11 repeated filtered CTE queries in `ItemsRepository.get_facets()` into a single `MATERIALIZED` CTE + `UNION ALL` statement (409.7 ms → ~65 ms on 20k matching records).
+- **FTS5 Search (−35% latency)**: Deferred `snippet(chunks_fts, ...)` evaluation to only the paginated winning chunk rowids instead of computing snippets across all matching chunks (123.2 ms → ~75–80 ms on 20k matches).
+- **Scanner Health Discovery Cache (−93% latency)**: Added scan-local directory/ancestor caching (`HealthBundleScanCache`) during `_discover_indexable_files()` (646.7 ms → 45.0 ms across 2,000 nested files).
+- **Frontend Route-Level Code Splitting (−88% initial JS)**: Lazy-loaded all 16 route pages in `App.tsx`, lazy-loaded `OverviewTravelMap` on Dashboard, and split `vendor-react`, `vendor-charts`, and `vendor-maplibre` chunks in `vite.config.ts` (production entry + React shell reduced from 3,074 kB / 791 kB gz to 379 kB / 116 kB gz; demo similarly reduced by 87%).
+- **Deferred Reader & Settings Queries**: Scoped `reader-filtered-facets` to when facets are visible and not in full-width reading mode, and scoped `storage` / `demoStatus` queries to the Storage settings tab.
+
+### Repository & CI
+- Added read-only GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `pytest` (Linux & Windows) plus production and static demo frontend builds on PRs and pushes to `main`.
+- Added root `LICENSE` (MIT) and a privacy-aware GitHub bug report template (`.github/ISSUE_TEMPLATE/bug_report.md`).
+
+---
+
 ## [0.4.2] — 2026-12-29
 
 ### Fixed
