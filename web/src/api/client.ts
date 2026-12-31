@@ -243,6 +243,8 @@ export interface ItemSummary {
   imported_at: string;
   updated_at: string;
   match_snippet?: string | null;
+  match_rank?: number | null;
+  match_chunk_id?: number | null;
   match_sources?: string[];
   preview_text?: string;
   tags?: ItemTag[];
@@ -311,6 +313,12 @@ export interface ItemDetail extends ItemSummary {
     start_time_sec: number | null;
     end_time_sec: number | null;
   }[];
+  chunks_total?: number;
+  chunks_offset?: number;
+  chunks_has_prev?: boolean;
+  chunks_has_more?: boolean;
+  matched_chunk_id?: number | null;
+  matched_chunk_index?: number | null;
   children: {
     id: string;
     title: string;
@@ -318,6 +326,9 @@ export interface ItemDetail extends ItemSummary {
     primary_date: string | null;
     word_count: number;
   }[];
+  children_total?: number;
+  children_offset?: number;
+  children_has_more?: boolean;
   article_body?: ArticleBody | null;
 }
 
@@ -2673,7 +2684,64 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiFetch<ListPeopleResponse>(`/api/items/people${suffix}`);
   },
-  getItem: (itemId: string) => apiFetch<ItemDetail>(`/api/items/${itemId}`),
+  getItem: (
+    itemId: string,
+    opts?: {
+      chunk_offset?: number;
+      chunk_limit?: number;
+      around_chunk_id?: number | null;
+      q?: string | null;
+      child_offset?: number;
+      child_limit?: number;
+    },
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts) {
+      Object.entries(opts).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '') {
+          qs.set(k, String(v));
+        }
+      });
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<ItemDetail>(`/api/items/${itemId}${suffix}`);
+  },
+  getItemChunks: (
+    itemId: string,
+    opts: { offset?: number; limit?: number; around_chunk_id?: number | null; q?: string | null } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    Object.entries(opts).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      item_id: string;
+      total: number;
+      offset: number;
+      limit: number;
+      has_prev: boolean;
+      has_more: boolean;
+      matched_chunk_id: number | null;
+      matched_chunk_index: number | null;
+      chunks: ItemDetail['chunks'];
+    }>(`/api/items/${itemId}/chunks${suffix}`);
+  },
+  getItemChildren: (itemId: string, opts: { offset?: number; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(opts).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      item_id: string;
+      total: number;
+      offset: number;
+      limit: number;
+      has_more: boolean;
+      children: ItemDetail['children'];
+    }>(`/api/items/${itemId}/children${suffix}`);
+  },
   patchItem: (
     itemId: string,
     payload: {

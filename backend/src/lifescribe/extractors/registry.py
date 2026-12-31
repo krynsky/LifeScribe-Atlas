@@ -221,39 +221,11 @@ def get_capabilities() -> dict[str, Any]:
     pypdfium2_available = importlib.util.find_spec("pypdfium2") is not None
     pytesseract_available = importlib.util.find_spec("pytesseract") is not None
     pypff_available = importlib.util.find_spec("pypff") is not None
+    registered_extractors = [ext.name for ext in ExtractorRegistry().extractors]
+    dedicated_count = sum(1 for name in registered_extractors if name != UnsupportedInventoryExtractor.name)
     return {
-        "extractors": [
-            "google_timeline",
-            "kml_location",
-            "wordpress_markdown_archive",
-            "wordpress_wxr",
-            "instagram_export",
-            "facebook_export",
-            "twitter_export",
-            "outlook_pst",
-            "outlook_msg",
-            "icq_legacy",
-            "trillian_log",
-            "qif_finance",
-            "mint_finance",
-            "simplifi_finance",
-            "schwab_finance",
-            "vanguard_finance",
-            "gedcom",
-            "google_contacts",
-            "vcard_contacts",
-            "visio_vsdx",
-            "balsamiq_bmpr",
-            "netscape_bookmarks",
-            "google_voice",
-            "sms_backup",
-            "opml_sms_export",
-            "photo_metadata",
-            "video_metadata",
-            "transcript",
-            "text_office",
-            "unsupported_inventory",
-        ],
+        "extractors": registered_extractors,
+        "dedicated_extractor_count": dedicated_count,
         "supported_extensions": sorted(
             TEXT_OFFICE_EXTENSIONS
             | PHOTO_EXTENSIONS

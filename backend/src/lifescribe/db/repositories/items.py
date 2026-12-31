@@ -1118,7 +1118,17 @@ class ItemsRepository:
             )
             return cur.rowcount
 
-    def get_detail(self, item_id: str) -> dict[str, Any] | None:
+    def get_detail(
+        self,
+        item_id: str,
+        *,
+        chunk_offset: int = 0,
+        chunk_limit: int = 200,
+        around_chunk_id: int | None = None,
+        match_query: str | None = None,
+        child_offset: int = 0,
+        child_limit: int = 200,
+    ) -> dict[str, Any] | None:
         with self.db.read() as conn:
             row = conn.execute(
                 """
@@ -1195,20 +1205,79 @@ class ItemsRepository:
                     (item_id,),
                 ).fetchall()
             ]
+            chunks_total = int(
+                conn.execute("SELECT COUNT(*) FROM chunks WHERE item_id = ?", (item_id,)).fetchone()[0]
+            )
+            matched_chunk_id: int | None = None
+            matched_chunk_index: int | None = None
+
+            if around_chunk_id is not None and around_chunk_id > 0:
+                crow = conn.execute(
+                    "SELECT id, chunk_index FROM chunks WHERE id = ? AND item_id = ?",
+                    (around_chunk_id, item_id),
+                ).fetchone()
+                if crow:
+                    matched_chunk_id = int(crow["id"])
+                    matched_chunk_index = int(crow["chunk_index"])
+            elif match_query and match_query.strip():
+                fts_q = build_fts_query(match_query)
+                if fts_q:
+                    mrow = conn.execute(
+                        """
+                        SELECT c.id, c.chunk_index
+                        FROM chunks_fts f
+                        JOIN chunks c ON c.id = f.chunk_id
+                        WHERE chunks_fts MATCH ? AND f.item_id = ?
+                        ORDER BY bm25(chunks_fts, 1.0, 2.5, 1.5, 1.2, 2.0) ASC, c.chunk_index ASC
+                        LIMIT 1
+                        """,
+                        (fts_q, item_id),
+                    ).fetchone()
+                    if mrow:
+                        matched_chunk_id = int(mrow["id"])
+                        matched_chunk_index = int(mrow["chunk_index"])
+
+            eff_chunk_limit = max(1, min(int(chunk_limit), 1000))
+            eff_chunk_offset = max(0, int(chunk_offset))
+            if matched_chunk_index is not None and chunks_total > eff_chunk_limit and chunk_offset == 0:
+                # Center window around the matched chunk while keeping valid bounds
+                target_pos = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM chunks WHERE item_id = ? AND chunk_index < ?",
+                        (item_id, matched_chunk_index),
+                    ).fetchone()[0]
+                )
+                eff_chunk_offset = max(0, min(target_pos - (eff_chunk_limit // 2), max(0, chunks_total - eff_chunk_limit)))
+
             item["chunks"] = [
                 dict(r)
                 for r in conn.execute(
-                    "SELECT id, chunk_index, locator, text, start_time_sec, end_time_sec FROM chunks WHERE item_id = ? ORDER BY chunk_index ASC LIMIT 200",
-                    (item_id,),
+                    "SELECT id, chunk_index, locator, text, start_time_sec, end_time_sec FROM chunks WHERE item_id = ? ORDER BY chunk_index ASC LIMIT ? OFFSET ?",
+                    (item_id, eff_chunk_limit, eff_chunk_offset),
                 ).fetchall()
             ]
+            item["chunks_total"] = chunks_total
+            item["chunks_offset"] = eff_chunk_offset
+            item["chunks_has_prev"] = eff_chunk_offset > 0
+            item["chunks_has_more"] = (eff_chunk_offset + len(item["chunks"])) < chunks_total
+            item["matched_chunk_id"] = matched_chunk_id
+            item["matched_chunk_index"] = matched_chunk_index
+
+            children_total = int(
+                conn.execute("SELECT COUNT(*) FROM items WHERE parent_item_id = ?", (item_id,)).fetchone()[0]
+            )
+            eff_child_limit = max(1, min(int(child_limit), 1000))
+            eff_child_offset = max(0, int(child_offset))
             item["children"] = [
                 dict(r)
                 for r in conn.execute(
-                    "SELECT id, title, content_type, primary_date, word_count FROM items WHERE parent_item_id = ? ORDER BY primary_date DESC, title ASC LIMIT 200",
-                    (item_id,),
+                    "SELECT id, title, content_type, primary_date, word_count FROM items WHERE parent_item_id = ? ORDER BY primary_date DESC, title ASC, id ASC LIMIT ? OFFSET ?",
+                    (item_id, eff_child_limit, eff_child_offset),
                 ).fetchall()
             ]
+            item["children_total"] = children_total
+            item["children_offset"] = eff_child_offset
+            item["children_has_more"] = (eff_child_offset + len(item["children"])) < children_total
             ab_row = conn.execute(
                 """
                 SELECT format, site_url, wordpress_id, markdown_body, comments_json, embeds_json,
@@ -1269,6 +1338,106 @@ class ItemsRepository:
             else:
                 item["article_body"] = None
             return item
+
+    def get_item_chunks(
+        self,
+        item_id: str,
+        *,
+        offset: int = 0,
+        limit: int = 200,
+        around_chunk_id: int | None = None,
+        match_query: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Paginated chunk loader for large documents, transcripts, and chat logs."""
+        with self.db.read() as conn:
+            exists = conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone()
+            if not exists:
+                return None
+            total = int(conn.execute("SELECT COUNT(*) FROM chunks WHERE item_id = ?", (item_id,)).fetchone()[0])
+            matched_chunk_id: int | None = None
+            matched_chunk_index: int | None = None
+            if around_chunk_id is not None and around_chunk_id > 0:
+                crow = conn.execute(
+                    "SELECT id, chunk_index FROM chunks WHERE id = ? AND item_id = ?",
+                    (around_chunk_id, item_id),
+                ).fetchone()
+                if crow:
+                    matched_chunk_id = int(crow["id"])
+                    matched_chunk_index = int(crow["chunk_index"])
+            elif match_query and match_query.strip():
+                fts_q = build_fts_query(match_query)
+                if fts_q:
+                    mrow = conn.execute(
+                        """
+                        SELECT c.id, c.chunk_index
+                        FROM chunks_fts f
+                        JOIN chunks c ON c.id = f.chunk_id
+                        WHERE chunks_fts MATCH ? AND f.item_id = ?
+                        ORDER BY bm25(chunks_fts, 1.0, 2.5, 1.5, 1.2, 2.0) ASC, c.chunk_index ASC
+                        LIMIT 1
+                        """,
+                        (fts_q, item_id),
+                    ).fetchone()
+                    if mrow:
+                        matched_chunk_id = int(mrow["id"])
+                        matched_chunk_index = int(mrow["chunk_index"])
+
+            eff_limit = max(1, min(int(limit), 1000))
+            eff_offset = max(0, int(offset))
+            if matched_chunk_index is not None and total > eff_limit and offset == 0:
+                target_pos = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM chunks WHERE item_id = ? AND chunk_index < ?",
+                        (item_id, matched_chunk_index),
+                    ).fetchone()[0]
+                )
+                eff_offset = max(0, min(target_pos - (eff_limit // 2), max(0, total - eff_limit)))
+
+            rows = conn.execute(
+                "SELECT id, chunk_index, locator, text, start_time_sec, end_time_sec FROM chunks WHERE item_id = ? ORDER BY chunk_index ASC LIMIT ? OFFSET ?",
+                (item_id, eff_limit, eff_offset),
+            ).fetchall()
+            chunks = [dict(r) for r in rows]
+            return {
+                "item_id": item_id,
+                "total": total,
+                "offset": eff_offset,
+                "limit": eff_limit,
+                "has_prev": eff_offset > 0,
+                "has_more": (eff_offset + len(chunks)) < total,
+                "matched_chunk_id": matched_chunk_id,
+                "matched_chunk_index": matched_chunk_index,
+                "chunks": chunks,
+            }
+
+    def get_item_children(
+        self,
+        item_id: str,
+        *,
+        offset: int = 0,
+        limit: int = 200,
+    ) -> dict[str, Any] | None:
+        """Paginated child-item loader for large container exports (PST, WXR, etc.)."""
+        with self.db.read() as conn:
+            exists = conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone()
+            if not exists:
+                return None
+            total = int(conn.execute("SELECT COUNT(*) FROM items WHERE parent_item_id = ?", (item_id,)).fetchone()[0])
+            eff_limit = max(1, min(int(limit), 1000))
+            eff_offset = max(0, int(offset))
+            rows = conn.execute(
+                "SELECT id, title, content_type, primary_date, word_count FROM items WHERE parent_item_id = ? ORDER BY primary_date DESC, title ASC, id ASC LIMIT ? OFFSET ?",
+                (item_id, eff_limit, eff_offset),
+            ).fetchall()
+            children = [dict(r) for r in rows]
+            return {
+                "item_id": item_id,
+                "total": total,
+                "offset": eff_offset,
+                "limit": eff_limit,
+                "has_more": (eff_offset + len(children)) < total,
+                "children": children,
+            }
 
     def upsert_article_body(
         self,
@@ -1733,6 +1902,7 @@ class ItemsRepository:
         include_preview: bool = False,
         snippets: dict[str, str] | None = None,
         match_sources: dict[str, list[str]] | None = None,
+        match_chunk_ids: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
         """Hydrate an ordered list of item IDs into full ItemSummary dictionaries."""
         if not item_ids:
@@ -1762,6 +1932,8 @@ class ItemsRepository:
                     it["match_snippet"] = snippets[iid]
                 if match_sources and iid in match_sources:
                     it["match_sources"] = match_sources[iid]
+                if match_chunk_ids and iid in match_chunk_ids:
+                    it["match_chunk_id"] = match_chunk_ids[iid]
             return ordered
 
     def search_items(
@@ -1834,13 +2006,10 @@ class ItemsRepository:
                 where_sql = (" AND " + " AND ".join(where_clauses)) if where_clauses else ""
                 order_sql = self._order_clause(sort, has_fts=True)
                 count_sql = f"""
-                    WITH raw_hits AS (
-                        SELECT item_id
+                    WITH fts_hits AS (
+                        SELECT DISTINCT item_id
                         FROM chunks_fts
                         WHERE chunks_fts MATCH ?
-                    ),
-                    fts_hits AS (
-                        SELECT DISTINCT item_id FROM raw_hits
                     )
                     SELECT COUNT(*)
                     FROM fts_hits f
@@ -1849,34 +2018,80 @@ class ItemsRepository:
                 """
                 total = int(conn.execute(count_sql, [fts_query, *params]).fetchone()[0])
 
-                data_sql = f"""
-                    WITH raw_hits AS MATERIALIZED (
-                        SELECT item_id,
-                               bm25(chunks_fts, 1.0, 2.5, 1.5, 1.2, 2.0) AS rank,
-                               snippet(chunks_fts, 0, '[', ']', '...', 24) AS snippet
-                        FROM chunks_fts
-                        WHERE chunks_fts MATCH ?
-                    ),
-                    fts_hits AS (
-                        SELECT item_id,
-                               MIN(rank) AS rank,
-                               snippet
-                        FROM raw_hits
-                        GROUP BY item_id
-                    )
-                    SELECT i.id, i.source_id, i.parent_item_id, i.content_hash, i.canonical_path,
-                           i.title, i.extension, i.mime_type, i.file_size, i.availability,
-                           i.extraction_status, i.extractor_name, i.warning, i.domain, i.domain_source,
-                           i.content_type, i.source_platform, i.privacy_label, i.primary_date,
-                           i.primary_date_type, i.word_count, i.duration_seconds, i.user_notes,
-                           i.imported_at, i.updated_at, f.snippet AS match_snippet, f.rank AS match_rank
-                    FROM fts_hits f
-                    JOIN items i ON i.id = f.item_id
-                    WHERE 1=1 {where_sql}
-                    ORDER BY {order_sql}
-                    LIMIT ? OFFSET ?
-                """
+                if sort == "relevance":
+                    data_sql = f"""
+                        WITH raw_hits AS MATERIALIZED (
+                            SELECT rowid AS fts_rowid,
+                                   item_id,
+                                   chunk_id,
+                                   bm25(chunks_fts, 1.0, 2.5, 1.5, 1.2, 2.0) AS rank
+                            FROM chunks_fts
+                            WHERE chunks_fts MATCH ?
+                        ),
+                        fts_hits AS (
+                            SELECT item_id,
+                                   MIN(rank) AS rank,
+                                   chunk_id AS match_chunk_id,
+                                   fts_rowid
+                            FROM raw_hits
+                            GROUP BY item_id
+                        )
+                        SELECT i.id, i.source_id, i.parent_item_id, i.content_hash, i.canonical_path,
+                               i.title, i.extension, i.mime_type, i.file_size, i.availability,
+                               i.extraction_status, i.extractor_name, i.warning, i.domain, i.domain_source,
+                               i.content_type, i.source_platform, i.privacy_label, i.primary_date,
+                               i.primary_date_type, i.word_count, i.duration_seconds, i.user_notes,
+                               i.imported_at, i.updated_at, f.rank AS match_rank,
+                               f.match_chunk_id AS match_chunk_id, f.fts_rowid AS _fts_rowid
+                        FROM fts_hits f
+                        JOIN items i ON i.id = f.item_id
+                        WHERE 1=1 {where_sql}
+                        ORDER BY {order_sql}
+                        LIMIT ? OFFSET ?
+                    """
+                else:
+                    data_sql = f"""
+                        WITH fts_hits AS (
+                            SELECT item_id,
+                                   chunk_id AS match_chunk_id,
+                                   rowid AS fts_rowid
+                            FROM chunks_fts
+                            WHERE chunks_fts MATCH ?
+                            GROUP BY item_id
+                        )
+                        SELECT i.id, i.source_id, i.parent_item_id, i.content_hash, i.canonical_path,
+                               i.title, i.extension, i.mime_type, i.file_size, i.availability,
+                               i.extraction_status, i.extractor_name, i.warning, i.domain, i.domain_source,
+                               i.content_type, i.source_platform, i.privacy_label, i.primary_date,
+                               i.primary_date_type, i.word_count, i.duration_seconds, i.user_notes,
+                               i.imported_at, i.updated_at, NULL AS match_rank,
+                               f.match_chunk_id AS match_chunk_id, f.fts_rowid AS _fts_rowid
+                        FROM fts_hits f
+                        JOIN items i ON i.id = f.item_id
+                        WHERE 1=1 {where_sql}
+                        ORDER BY {order_sql}
+                        LIMIT ? OFFSET ?
+                    """
                 rows = conn.execute(data_sql, [fts_query, *params, limit, offset]).fetchall()
+                items = [dict(r) for r in rows]
+                if items:
+                    # Compute FTS5 snippets ONLY for the paginated winning chunk rowids (avoids scanning all matches)
+                    win_rowids = [int(it["_fts_rowid"]) for it in items if it.get("_fts_rowid") is not None]
+                    snip_map: dict[int, str] = {}
+                    if win_rowids:
+                        ph_rw = ",".join("?" for _ in win_rowids)
+                        for sr in conn.execute(
+                            f"""
+                            SELECT rowid, snippet(chunks_fts, 0, '[', ']', '...', 24) AS snippet
+                            FROM chunks_fts
+                            WHERE chunks_fts MATCH ? AND rowid IN ({ph_rw})
+                            """,
+                            [fts_query, *win_rowids],
+                        ).fetchall():
+                            snip_map[int(sr["rowid"])] = str(sr["snippet"] or "")
+                    for it in items:
+                        rw = it.pop("_fts_rowid", None)
+                        it["match_snippet"] = snip_map.get(int(rw), "") if rw is not None else None
             else:
                 where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
                 order_sql = self._order_clause(sort, has_fts=False)
@@ -1887,15 +2102,16 @@ class ItemsRepository:
                            i.extraction_status, i.extractor_name, i.warning, i.domain, i.domain_source,
                            i.content_type, i.source_platform, i.privacy_label, i.primary_date,
                            i.primary_date_type, i.word_count, i.duration_seconds, i.user_notes,
-                           i.imported_at, i.updated_at, NULL AS match_snippet, NULL AS match_rank
+                           i.imported_at, i.updated_at, NULL AS match_snippet, NULL AS match_rank,
+                           NULL AS match_chunk_id
                     FROM items i
                     {where_sql}
                     ORDER BY {order_sql}
                     LIMIT ? OFFSET ?
                 """
                 rows = conn.execute(data_sql, [*params, limit, offset]).fetchall()
+                items = [dict(r) for r in rows]
 
-            items = [dict(r) for r in rows]
             if items:
                 ids = [it["id"] for it in items]
                 placeholders = ",".join("?" for _ in ids)
@@ -2094,16 +2310,16 @@ class ItemsRepository:
 
     def _order_clause(self, sort: str, *, has_fts: bool) -> str:
         if sort == "relevance" and has_fts:
-            return "f.rank ASC, i.primary_date DESC, i.updated_at DESC"
+            return "f.rank ASC, i.primary_date DESC, i.updated_at DESC, i.id ASC"
         if sort == "date_asc":
-            return "CASE WHEN i.primary_date IS NULL THEN 1 ELSE 0 END ASC, i.primary_date ASC, i.title ASC"
+            return "CASE WHEN i.primary_date IS NULL THEN 1 ELSE 0 END ASC, i.primary_date ASC, i.title ASC, i.id ASC"
         if sort == "date_desc":
-            return "CASE WHEN i.primary_date IS NULL THEN 1 ELSE 0 END ASC, i.primary_date DESC, i.title ASC"
+            return "CASE WHEN i.primary_date IS NULL THEN 1 ELSE 0 END ASC, i.primary_date DESC, i.title ASC, i.id ASC"
         if sort == "title_asc":
-            return "lower(i.title) ASC"
+            return "lower(i.title) ASC, i.id ASC"
         if sort == "size_desc":
-            return "i.file_size DESC, i.title ASC"
-        return "i.updated_at DESC, i.title ASC"
+            return "i.file_size DESC, i.title ASC, i.id ASC"
+        return "i.updated_at DESC, i.title ASC, i.id ASC"
 
     def get_totals(self) -> dict[str, int]:
         with self.db.read() as conn:
@@ -2397,7 +2613,7 @@ class ItemsRepository:
                     ],
                 }
 
-            # Filtered facets: compute once via a single CTE per facet query
+            # Filtered facets: materialize the filtered item set ONCE in a single unified statement
             if fts_query:
                 where_sql = (" AND " + " AND ".join(where_clauses)) if where_clauses else ""
                 cte_sql = f"""
@@ -2425,9 +2641,135 @@ class ItemsRepository:
                 """
                 cte_params = list(params)
 
-            def fcounts(select_sql: str) -> list[dict[str, Any]]:
-                rows = conn.execute(f"{cte_sql} {select_sql}", cte_params).fetchall()
-                return [{"value": r[0], "count": int(r[1])} for r in rows if r[0] is not None]
+            union_sql = f"""
+                {cte_sql}
+                SELECT 'domain' AS kind, domain AS val, NULL AS extra1, NULL AS extra2, COUNT(*) AS cnt
+                FROM fi WHERE domain IS NOT NULL GROUP BY domain
+                UNION ALL
+                SELECT 'source', fi.source_id, COALESCE(s.name, fi.source_id), NULL, COUNT(*)
+                FROM fi LEFT JOIN sources s ON s.id = fi.source_id
+                WHERE fi.source_id IS NOT NULL GROUP BY fi.source_id
+                UNION ALL
+                SELECT 'content_type', content_type, NULL, NULL, COUNT(*)
+                FROM fi WHERE content_type IS NOT NULL GROUP BY content_type
+                UNION ALL
+                SELECT 'source_platform', source_platform, NULL, NULL, COUNT(*)
+                FROM fi WHERE source_platform IS NOT NULL GROUP BY source_platform
+                UNION ALL
+                SELECT 'extraction_status', extraction_status, NULL, NULL, COUNT(*)
+                FROM fi WHERE extraction_status IS NOT NULL GROUP BY extraction_status
+                UNION ALL
+                SELECT 'availability', availability, NULL, NULL, COUNT(*)
+                FROM fi WHERE availability IS NOT NULL GROUP BY availability
+                UNION ALL
+                SELECT 'privacy_label', privacy_label, NULL, NULL, COUNT(*)
+                FROM fi WHERE privacy_label IS NOT NULL AND privacy_label != '' GROUP BY privacy_label
+                UNION ALL
+                SELECT 'year', CAST(substr(primary_date, 1, 4) AS INTEGER), NULL, NULL, COUNT(*)
+                FROM fi
+                WHERE primary_date IS NOT NULL AND length(primary_date) >= 4
+                  AND CAST(substr(primary_date, 1, 4) AS INTEGER) BETWEEN 1850 AND 2100
+                GROUP BY CAST(substr(primary_date, 1, 4) AS INTEGER)
+                UNION ALL
+                SELECT 'country', country, NULL, NULL, cnt FROM (
+                    SELECT l.country AS country, COUNT(DISTINCT l.item_id) AS cnt
+                    FROM item_locations l
+                    JOIN fi ON fi.id = l.item_id
+                    WHERE l.country IS NOT NULL AND l.country != ''
+                    GROUP BY l.country
+                    ORDER BY cnt DESC, l.country ASC
+                    LIMIT 50
+                )
+                UNION ALL
+                SELECT 'person', person_id, label, is_primary_user, cnt FROM (
+                    SELECT p.id AS person_id, p.display_name AS label, p.is_primary_user AS is_primary_user,
+                           COUNT(DISTINCT ip.item_id) AS cnt
+                    FROM item_people ip
+                    JOIN fi ON fi.id = ip.item_id
+                    JOIN people p ON p.id = ip.person_id
+                    WHERE p.status = 'active'
+                    GROUP BY p.id
+                    ORDER BY cnt DESC, lower(p.display_name) ASC
+                    LIMIT 40
+                )
+                UNION ALL
+                SELECT 'concept', concept_id, label, ckind, cnt FROM (
+                    SELECT c.id AS concept_id, c.pref_label AS label, c.concept_kind AS ckind,
+                           COUNT(DISTINCT ic.item_id) AS cnt
+                    FROM item_concepts ic
+                    JOIN fi ON fi.id = ic.item_id
+                    JOIN concepts c ON c.id = ic.concept_id
+                    WHERE c.status IN ('canonical', 'unreviewed')
+                    GROUP BY c.id
+                    ORDER BY cnt DESC, lower(c.pref_label) ASC
+                    LIMIT 40
+                )
+            """
+            rows = conn.execute(union_sql, cte_params).fetchall()
+
+            domains_list: list[dict[str, Any]] = []
+            sources_list: list[dict[str, Any]] = []
+            content_types_list: list[dict[str, Any]] = []
+            source_platforms_list: list[dict[str, Any]] = []
+            extraction_statuses_list: list[dict[str, Any]] = []
+            availability_list: list[dict[str, Any]] = []
+            privacy_labels_list: list[dict[str, Any]] = []
+            countries_list: list[dict[str, Any]] = []
+            years_list: list[dict[str, Any]] = []
+            top_people_list: list[dict[str, Any]] = []
+            top_concepts_list: list[dict[str, Any]] = []
+
+            for r in rows:
+                kind = r[0]
+                val = r[1]
+                extra1 = r[2]
+                extra2 = r[3]
+                cnt = int(r[4])
+                if kind == "domain":
+                    domains_list.append({"value": val, "count": cnt})
+                elif kind == "source":
+                    sources_list.append({"value": val, "label": extra1, "count": cnt})
+                elif kind == "content_type":
+                    content_types_list.append({"value": val, "count": cnt})
+                elif kind == "source_platform":
+                    source_platforms_list.append({"value": val, "count": cnt})
+                elif kind == "extraction_status":
+                    extraction_statuses_list.append({"value": val, "count": cnt})
+                elif kind == "availability":
+                    availability_list.append({"value": val, "count": cnt})
+                elif kind == "privacy_label":
+                    privacy_labels_list.append({"value": val, "count": cnt})
+                elif kind == "country":
+                    countries_list.append({"value": val, "count": cnt})
+                elif kind == "year":
+                    years_list.append({"value": int(val), "count": cnt})
+                elif kind == "person":
+                    top_people_list.append(
+                        {
+                            "person_id": val,
+                            "value": extra1,
+                            "count": cnt,
+                            "is_primary_user": bool(extra2),
+                        }
+                    )
+                elif kind == "concept":
+                    top_concepts_list.append(
+                        {
+                            "concept_id": val,
+                            "label": extra1,
+                            "kind": extra2,
+                            "count": cnt,
+                        }
+                    )
+
+            domains_list.sort(key=lambda x: (-x["count"], str(x["value"])))
+            sources_list.sort(key=lambda x: (-x["count"], str(x["label"])))
+            content_types_list.sort(key=lambda x: (-x["count"], str(x["value"])))
+            source_platforms_list.sort(key=lambda x: (-x["count"], str(x["value"])))
+            extraction_statuses_list.sort(key=lambda x: (-x["count"], str(x["value"])))
+            availability_list.sort(key=lambda x: (-x["count"], str(x["value"])))
+            privacy_labels_list.sort(key=lambda x: (-x["count"], str(x["value"])))
+            years_list.sort(key=lambda x: -x["value"])
 
             return {
                 "filtered": True,
@@ -2436,106 +2778,16 @@ class ItemsRepository:
                     "chunks": total_chunks,
                     "sources": total_sources,
                 },
-                "domains": fcounts("SELECT domain, COUNT(*) FROM fi GROUP BY domain ORDER BY COUNT(*) DESC, domain ASC"),
-                "sources": [
-                    {"value": r[0], "label": r[1], "count": int(r[2])}
-                    for r in conn.execute(
-                        f"""{cte_sql}
-                        SELECT fi.source_id, COALESCE(s.name, fi.source_id) AS label, COUNT(*) AS cnt
-                        FROM fi
-                        LEFT JOIN sources s ON s.id = fi.source_id
-                        WHERE fi.source_id IS NOT NULL
-                        GROUP BY fi.source_id
-                        ORDER BY cnt DESC, label ASC
-                        """,
-                        cte_params,
-                    ).fetchall()
-                ],
-                "content_types": fcounts(
-                    "SELECT content_type, COUNT(*) FROM fi GROUP BY content_type ORDER BY COUNT(*) DESC, content_type ASC"
-                ),
-                "source_platforms": fcounts(
-                    "SELECT source_platform, COUNT(*) FROM fi GROUP BY source_platform ORDER BY COUNT(*) DESC, source_platform ASC"
-                ),
-                "extraction_statuses": fcounts(
-                    "SELECT extraction_status, COUNT(*) FROM fi GROUP BY extraction_status ORDER BY COUNT(*) DESC"
-                ),
-                "availability": fcounts(
-                    "SELECT availability, COUNT(*) FROM fi GROUP BY availability ORDER BY COUNT(*) DESC"
-                ),
-                "privacy_labels": fcounts(
-                    "SELECT privacy_label, COUNT(*) FROM fi WHERE privacy_label IS NOT NULL AND privacy_label != '' GROUP BY privacy_label ORDER BY COUNT(*) DESC"
-                ),
-                "countries": fcounts(
-                    """
-                    SELECT l.country, COUNT(DISTINCT l.item_id)
-                    FROM item_locations l
-                    JOIN fi ON fi.id = l.item_id
-                    WHERE l.country IS NOT NULL AND l.country != ''
-                    GROUP BY l.country
-                    ORDER BY COUNT(DISTINCT l.item_id) DESC, l.country ASC
-                    LIMIT 50
-                    """
-                ),
-                "years": fcounts(
-                    """
-                    SELECT CAST(substr(primary_date, 1, 4) AS INTEGER) AS yr, COUNT(*)
-                    FROM fi
-                    WHERE primary_date IS NOT NULL AND length(primary_date) >= 4
-                      AND CAST(substr(primary_date, 1, 4) AS INTEGER) BETWEEN 1850 AND 2100
-                    GROUP BY yr
-                    ORDER BY yr DESC
-                    """
-                ),
-                "top_people": [
-                    {
-                        "person_id": r["person_id"],
-                        "value": r["label"],
-                        "count": int(r["cnt"]),
-                        "is_primary_user": bool(r["is_primary_user"]),
-                    }
-                    for r in conn.execute(
-                        f"""{cte_sql}
-                        SELECT
-                            p.id AS person_id,
-                            p.display_name AS label,
-                            p.is_primary_user AS is_primary_user,
-                            COUNT(DISTINCT ip.item_id) AS cnt
-                        FROM item_people ip
-                        JOIN fi ON fi.id = ip.item_id
-                        JOIN people p ON p.id = ip.person_id
-                        WHERE p.status = 'active'
-                        GROUP BY p.id
-                        ORDER BY cnt DESC, lower(p.display_name) ASC
-                        LIMIT 40
-                        """,
-                        cte_params,
-                    ).fetchall()
-                ],
-                "top_concepts": [
-                    {
-                        "concept_id": r["concept_id"],
-                        "label": r["label"],
-                        "kind": r["kind"],
-                        "count": int(r["cnt"]),
-                    }
-                    for r in conn.execute(
-                        f"""{cte_sql}
-                        SELECT
-                            c.id AS concept_id,
-                            c.pref_label AS label,
-                            c.concept_kind AS kind,
-                            COUNT(DISTINCT ic.item_id) AS cnt
-                        FROM item_concepts ic
-                        JOIN fi ON fi.id = ic.item_id
-                        JOIN concepts c ON c.id = ic.concept_id
-                        WHERE c.status IN ('canonical', 'unreviewed')
-                        GROUP BY c.id
-                        ORDER BY cnt DESC, lower(c.pref_label) ASC
-                        LIMIT 40
-                        """,
-                        cte_params,
-                    ).fetchall()
-                ],
+                "domains": domains_list,
+                "sources": sources_list,
+                "content_types": content_types_list,
+                "source_platforms": source_platforms_list,
+                "extraction_statuses": extraction_statuses_list,
+                "availability": availability_list,
+                "privacy_labels": privacy_labels_list,
+                "countries": countries_list,
+                "years": years_list,
+                "top_people": top_people_list,
+                "top_concepts": top_concepts_list,
                 "top_tags": [],
             }

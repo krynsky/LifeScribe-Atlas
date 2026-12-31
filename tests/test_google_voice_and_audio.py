@@ -175,9 +175,9 @@ def test_audio_streaming_endpoint_for_standalone_and_paired_voicemail(tmp_path: 
 
         # Verify People Directory linked both name and phone alias onto Elena Rivera!
         people = client.get("/api/people").json()["people"]
-        esther = next((p for p in people if "Elena Rivera" in p["display_name"]), None)
-        assert esther is not None
-        detail = client.get(f"/api/people/{esther['id']}").json()
+        elena = next((p for p in people if "Elena Rivera" in p["display_name"]), None)
+        assert elena is not None
+        detail = client.get(f"/api/people/{elena['id']}").json()
         id_pairs = {(i["identifier_type"], i["normalized_value"]) for i in detail["identities"]}
         assert ("phone", "+15552660147") in id_pairs
         assert ("name", "elena rivera") in id_pairs

@@ -96,7 +96,7 @@ def parse_raw_person_label(
             identities.append(("name", name_part))
         return name_part or email_part, "email", identities
 
-    # Case 1b: "Elena Rivera <+15552660147>" (SMS / Calls / Google Voice)
+    # Case 1b: "Elena Rivera <+15555550147>" (SMS / Calls / Google Voice)
     m_angle_phone = _ANGLE_PHONE_RE.match(cleaned)
     if m_angle_phone and sum(ch.isdigit() for ch in m_angle_phone.group(2)) >= 7:
         name_part = m_angle_phone.group(1).strip().strip('"').strip("'")

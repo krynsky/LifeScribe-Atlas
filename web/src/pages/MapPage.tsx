@@ -45,6 +45,7 @@ import { MapAnalyticsPanel } from '../components/MapAnalyticsPanel';
 import { MapTripsPanel } from '../components/MapTripsPanel';
 import { TimelineYearHeatmap } from '../components/TimelineYearHeatmap';
 import { formatContentType, formatSourcePlatform } from '../lib/labels';
+import { buildScopedUrl, parseAnalyticsFiltersFromParams } from '../lib/filterScope';
 import {
   MAP_STYLES,
   buildGreatCircleSegments,
@@ -145,7 +146,9 @@ export function MapPage() {
     initialTab === 'trips' || initialTab === 'analytics' ? initialTab : 'explore',
   );
   const [sourcesExpanded, setSourcesExpanded] = useState<boolean>(false);
-  const [filters, setFilters] = useState<AnalyticsFilterParams>({});
+  const [filters, setFilters] = useState<AnalyticsFilterParams>(() =>
+    parseAnalyticsFiltersFromParams(searchParams),
+  );
   const [rangeMode, setRangeMode] = useState<RangeMode>(
     initialDate ? 'day' : initialFrom ? 'range' : 'all',
   );
@@ -1110,17 +1113,17 @@ export function MapPage() {
 
   const timelineUrl =
     rangeMode === 'day' && (selectedDay || detailData?.date_from)
-      ? `/timeline?date=${encodeURIComponent(selectedDay || detailData!.date_from!)}`
+      ? buildScopedUrl('/timeline', { date: selectedDay || detailData!.date_from!, filters })
       : activeDateFrom
-        ? `/timeline?date_from=${encodeURIComponent(activeDateFrom)}&date_to=${encodeURIComponent(activeDateTo || activeDateFrom)}`
-        : '/timeline';
+        ? buildScopedUrl('/timeline', { date_from: activeDateFrom, date_to: activeDateTo || activeDateFrom, filters })
+        : buildScopedUrl('/timeline', { filters });
 
   const readerUrl =
     rangeMode === 'day' && (selectedDay || detailData?.date_from)
-      ? `/reader?date=${encodeURIComponent(selectedDay || detailData!.date_from!)}`
+      ? buildScopedUrl('/reader', { date: selectedDay || detailData!.date_from!, filters })
       : activeDateFrom
-        ? `/reader?date_from=${encodeURIComponent(activeDateFrom)}&date_to=${encodeURIComponent(activeDateTo || activeDateFrom)}`
-        : '/reader';
+        ? buildScopedUrl('/reader', { date_from: activeDateFrom, date_to: activeDateTo || activeDateFrom, filters })
+        : buildScopedUrl('/reader', { filters });
 
   return (
     <div className="flex min-h-[calc(100vh-3rem)] flex-col gap-4">

@@ -250,7 +250,7 @@ def _match_existing_person(
     cand_names = [display_name]
     if given and married and married.lower() != surname.lower():
         cand_names.append(f"{given} {married}".strip())
-        # Also handle "Clara Elena" + "Krynsky" -> "Elena Smith" (last given token + married surname)
+        # Also handle "Maria Elena" + "Smith" -> "Elena Smith" (last given token + married surname)
         g_tokens = _norm_tokens(given)
         if len(g_tokens) >= 2:
             cand_names.append(f"{g_tokens[-1]} {married}".strip())

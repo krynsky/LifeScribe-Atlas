@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from lifescribe import __version__
 from lifescribe.api.app import create_app
 from lifescribe.extractors.registry import ExtractorRegistry
 
@@ -151,7 +152,7 @@ def test_whisper_transcription_ocr_and_obsidian_json_exports(tmp_path: Path) -> 
     with TestClient(app) as client:
         status = client.get("/api/system/status").json()
         assert status["phase"] == 4
-        assert status["version"] == "0.4.0"
+        assert status["version"] == __version__
 
         prev = client.post("/api/sources/preview", json={"root_path": str(vault)}, headers=HEADERS).json()
         created = client.post(

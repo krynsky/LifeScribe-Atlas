@@ -29,7 +29,12 @@ from lifescribe.extractors.media_metadata import (
     generate_thumbnail,
 )
 from lifescribe.extractors.registry import ExtractorRegistry
-from lifescribe.extractors.health_exports import is_ignored_health_export_file
+from lifescribe.extractors.health_exports import (
+    HealthBundleScanCache,
+    find_health_bundle_companions,
+    is_ignored_health_export_file,
+    resolve_health_bundle_anchor,
+)
 from lifescribe.extractors.social_exports import is_ignored_facebook_export_file
 from lifescribe.extractors.twitter_export import is_ignored_twitter_export_file
 from lifescribe.extractors.wordpress_archive import (
@@ -47,14 +52,37 @@ SIDECAR_EXTENSIONS = {".xmp", ".srt", ".vtt", ".txt"}
 
 
 def compute_sidecar_hash(path: Path) -> str:
-    """Compute a deterministic hash over any adjacent sidecars (.xmp, .srt, .vtt, .transcript.txt, .txt)."""
+    """Compute a deterministic hash over any adjacent sidecars or multi-file bundle companions."""
     ext = path.suffix.lower()
     if ext in PHOTO_EXTENSIONS:
         sidecars = find_photo_sidecars(path)
     elif ext in VIDEO_EXTENSIONS:
         sidecars = find_video_sidecars(path)
     else:
-        return ""
+        companions = find_health_bundle_companions(path)
+        if not companions:
+            return ""
+        h = hashlib.sha256()
+        base_dir = path.parent.resolve()
+        for comp in companions:
+            try:
+                rel = comp.relative_to(base_dir).as_posix().lower()
+            except ValueError:
+                rel = comp.name.lower()
+            h.update(rel.encode("utf-8"))
+            h.update(b"\0")
+            try:
+                st = comp.stat()
+                if st.st_size <= LARGE_FILE_THRESHOLD:
+                    with comp.open("rb") as f:
+                        while chunk := f.read(256 * 1024):
+                            h.update(chunk)
+                else:
+                    h.update(compute_content_hash(comp).encode("ascii"))
+            except OSError:
+                continue
+            h.update(b"\0")
+        return h.hexdigest()
     if not sidecars:
         return ""
     h = hashlib.sha256()
@@ -95,7 +123,11 @@ def compute_content_hash(path: Path, sidecar_hash: str = "") -> str:
 
 
 def resolve_sidecar_parents(sidecar_path: Path) -> list[Path]:
-    """If path is a photo/video sidecar (.xmp, .srt, .vtt, .transcript.txt, .txt), find matching adjacent media files."""
+    """If path is a photo/video sidecar or health bundle companion, find matching owning anchor file(s)."""
+    health_anchor = resolve_health_bundle_anchor(sidecar_path)
+    if health_anchor is not None:
+        return [health_anchor]
+
     ext = sidecar_path.suffix.lower()
     if ext not in SIDECAR_EXTENSIONS:
         return []
@@ -169,6 +201,7 @@ def _discover_indexable_files(
     """Walk root folder, skipping sidecars belonging to adjacent media and any nested child-source roots."""
     excl_norms = [Path(os.path.normcase(str(p.resolve()))) for p in (excluded_roots or [])]
     discovered: list[Path] = []
+    health_cache = HealthBundleScanCache()
     for dirpath, dirnames, filenames in os.walk(root):
         if not include_hidden:
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
@@ -204,7 +237,7 @@ def _discover_indexable_files(
             if (
                 is_ignored_facebook_export_file(rp)
                 or is_ignored_twitter_export_file(rp)
-                or is_ignored_health_export_file(rp)
+                or is_ignored_health_export_file(rp, cache=health_cache)
             ):
                 continue
             if excl_norms:
@@ -799,22 +832,10 @@ class ScanManager:
                 )
             return {"offline": offline_count, "offline_root": True}
 
-        # WordPress Markdown Archive Kit vaults are manifest-driven; ignore Obsidian/index noise
+        # WordPress Markdown Archive Kit vaults are manifest-driven; rescan via manifest
         if root.is_dir() and detect_wordpress_archive(root) is not None:
-            root_resolved = root.resolve()
-            all_touched = list(changed_paths) + list(deleted_paths) + [p for pair in moved_pairs for p in pair]
-            relevant = False
-            for raw_p in all_touched:
-                try:
-                    rel = Path(raw_p).resolve().relative_to(root_resolved).as_posix().lower()
-                except (OSError, ValueError):
-                    continue
-                if rel == "metadata/manifest.json" or rel.startswith(("posts/", "drafts/", "metadata/comments/", "metadata/text/")):
-                    relevant = True
-                    break
-            if not relevant:
-                return {"skipped_irrelevant_wp_archive_events": True}
-            return self.scan_source_sync(source_id)
+            self.scan_source_sync(source["id"])
+            return {"status": "updated", "item": self.items_repo.get_detail(item_id)}
 
         settings = self.settings_repo.get_all()
         include_hidden = bool(settings.get("scan_hidden_files", False))
@@ -944,6 +965,12 @@ class ScanManager:
             if ps in handled_changed or ps in seen_changed:
                 return
             if not include_hidden and _is_hidden_relative(rp, root):
+                return
+            if (
+                is_ignored_facebook_export_file(rp)
+                or is_ignored_twitter_export_file(rp)
+                or is_ignored_health_export_file(rp)
+            ):
                 return
             seen_changed.add(ps)
             effective_changed.append(rp)
@@ -1156,22 +1183,10 @@ class ScanManager:
             self.items_repo.mark_availability([item_id], "missing")
             return {"status": "missing", "item": self.items_repo.get_detail(item_id)}
 
-        # WordPress Markdown Archive Kit vaults are manifest-driven; ignore Obsidian/index noise
+        # WordPress Markdown Archive Kit vaults are manifest-driven; rescan via manifest
         if root.is_dir() and detect_wordpress_archive(root) is not None:
-            root_resolved = root.resolve()
-            all_touched = list(changed_paths) + list(deleted_paths) + [p for pair in moved_pairs for p in pair]
-            relevant = False
-            for raw_p in all_touched:
-                try:
-                    rel = Path(raw_p).resolve().relative_to(root_resolved).as_posix().lower()
-                except (OSError, ValueError):
-                    continue
-                if rel == "metadata/manifest.json" or rel.startswith(("posts/", "drafts/", "metadata/comments/", "metadata/text/")):
-                    relevant = True
-                    break
-            if not relevant:
-                return {"skipped_irrelevant_wp_archive_events": True}
-            return self.scan_source_sync(source_id)
+            self.scan_source_sync(source["id"])
+            return {"status": "updated", "item": self.items_repo.get_detail(item_id)}
 
         settings = self.settings_repo.get_all()
         use_exiftool = bool(settings.get("use_exiftool", True))

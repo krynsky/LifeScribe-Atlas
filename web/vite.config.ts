@@ -16,6 +16,26 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: isDemo ? 'dist-demo' : 'dist',
       emptyOutDir: true,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('maplibre-gl')) return 'vendor-maplibre';
+            if (id.includes('recharts') || id.includes('d3-') || id.includes('victory-vendor')) {
+              return 'vendor-charts';
+            }
+            if (
+              id.includes('react-dom') ||
+              id.includes('react-router') ||
+              id.includes('@tanstack/react-query') ||
+              /node_modules[\\/]react[\\/]/.test(id)
+            ) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
+        },
+      },
     },
     server: {
       port: 5173,

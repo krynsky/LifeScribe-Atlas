@@ -60,6 +60,7 @@ import {
   type TimelineFeedEntry,
 } from '../api/client';
 import { AnalyticsFilterBar } from '../components/AnalyticsFilterBar';
+import { buildScopedUrl, parseAnalyticsFiltersFromParams } from '../lib/filterScope';
 import { CalendarDatePicker } from '../components/CalendarDatePicker';
 import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../components/FilteredItemsDrawer';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
@@ -208,14 +209,11 @@ export function TimelinePage() {
   const initialFrom = searchParams.get('date_from') || '';
   const initialTo = searchParams.get('date_to') || '';
   const initialView = (searchParams.get('view') as ViewMode | null) || 'feed';
-  const initialPersonId = searchParams.get('person_id') || undefined;
-  const initialConceptId = searchParams.get('concept_id') || undefined;
 
   const [viewMode, setViewMode] = useState<ViewMode>(initialView);
-  const [filters, setFilters] = useState<AnalyticsFilterParams>(() => ({
-    ...(initialPersonId ? { person_id: initialPersonId } : {}),
-    ...(initialConceptId ? { concept_id: initialConceptId } : {}),
-  }));
+  const [filters, setFilters] = useState<AnalyticsFilterParams>(() =>
+    parseAnalyticsFiltersFromParams(searchParams),
+  );
 
   // Toggleable feed layers
   const [includeItems, setIncludeItems] = useState<boolean>(true);
@@ -415,16 +413,16 @@ export function TimelinePage() {
 
   const openOnMap = (day?: string) => {
     if (day) {
-      navigate(`/map?date=${encodeURIComponent(day)}`);
+      navigate(buildScopedUrl('/map', { date: day, filters }));
       return;
     }
     if (feedRangeMode === 'day' && (selectedDay || feedData?.date_from)) {
-      navigate(`/map?date=${encodeURIComponent(selectedDay || feedData!.date_from!)}`);
+      navigate(buildScopedUrl('/map', { date: selectedDay || feedData!.date_from!, filters }));
     } else if (activeFeedFrom) {
       const to = activeFeedTo || activeFeedFrom;
-      navigate(`/map?date_from=${encodeURIComponent(activeFeedFrom)}&date_to=${encodeURIComponent(to)}`);
+      navigate(buildScopedUrl('/map', { date_from: activeFeedFrom, date_to: to, filters }));
     } else {
-      navigate('/map');
+      navigate(buildScopedUrl('/map', { filters }));
     }
   };
 
@@ -1642,7 +1640,7 @@ export function TimelinePage() {
                       </div>
                       <div className="flex items-center gap-3 text-xs font-medium">
                         <Link
-                          to={`/reader?date=${encodeURIComponent(day.date)}`}
+                          to={buildScopedUrl('/reader', { date: day.date, filters })}
                           className="inline-flex items-center gap-1 text-stone-600 hover:text-teal-800 hover:underline"
                         >
                           <BookOpen className="h-3.5 w-3.5" />

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -43,7 +43,9 @@ import {
 import { api, buildExplorerUrl, formatBytes } from '../api/client';
 import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../components/FilteredItemsDrawer';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
-import { OverviewTravelMap } from '../components/OverviewTravelMap';
+const OverviewTravelMap = lazy(() =>
+  import('../components/OverviewTravelMap').then((m) => ({ default: m.OverviewTravelMap })),
+);
 import { formatContentType, formatSourcePlatform, TYPE_CATEGORIES } from '../lib/labels';
 import { IS_DEMO_MODE, itemThumbnailUrl } from '../lib/mediaUrls';
 
@@ -611,19 +613,27 @@ export function OverviewPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <OverviewTravelMap
-                    pins={data!.travel_pins}
-                    onSelectPlace={({ country, city }) =>
-                      setDrawerReq({
-                        title: [city, country].filter(Boolean).join(', '),
-                        subtitle: 'Geotagged items from this location',
-                        filters: {
-                          ...(country ? { country } : {}),
-                          ...(city ? { city } : {}),
-                        },
-                      })
+                  <Suspense
+                    fallback={
+                      <div className="flex h-56 items-center justify-center rounded-xl bg-stone-50 text-xs text-stone-400">
+                        Loading map…
+                      </div>
                     }
-                  />
+                  >
+                    <OverviewTravelMap
+                      pins={data!.travel_pins}
+                      onSelectPlace={({ country, city }) =>
+                        setDrawerReq({
+                          title: [city, country].filter(Boolean).join(', '),
+                          subtitle: 'Geotagged items from this location',
+                          filters: {
+                            ...(country ? { country } : {}),
+                            ...(city ? { city } : {}),
+                          },
+                        })
+                      }
+                    />
+                  </Suspense>
                   {(data?.top_countries?.length || 0) > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {data!.top_countries.slice(0, 5).map((c) => (

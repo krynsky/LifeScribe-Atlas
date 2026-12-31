@@ -124,23 +124,131 @@ def _compute_abnormal_flag(val_num: float | None, ref_low: float | None, ref_hig
     return "normal"
 
 
-def _find_google_health_root(path: Path) -> Path | None:
+def _find_google_health_root(path: Path, dir_cache: dict[Path, Path | None] | None = None) -> Path | None:
     """If path is inside a Google Health Takeout folder, return the Takeout root directory."""
-    for anc in [path.parent, *path.parents]:
+    start_dir = path if path.is_dir() else path.parent
+    if dir_cache is not None and start_dir in dir_cache:
+        return dir_cache[start_dir]
+
+    visited: list[Path] = []
+    found: Path | None = None
+    for anc in [start_dir, *start_dir.parents]:
+        if dir_cache is not None and anc in dir_cache:
+            found = dir_cache[anc]
+            break
+        visited.append(anc)
         if (anc / "Health Fitness Data_GoogleData").is_dir() or (anc / "Physical Activity_GoogleData").is_dir():
             if (anc / "User Profile_GoogleData" / "user_profile.csv").is_file():
-                return anc
-    return None
+                found = anc
+                break
+
+    if dir_cache is not None:
+        for d in visited:
+            dir_cache[d] = found
+    return found
 
 
-def is_ignored_health_export_file(path: Path) -> bool:
+_CCDA_DOC_RE = re.compile(r"^doc.*\.xml$", re.IGNORECASE)
+
+
+def _sniff_head(path: Path, size: int = 2048) -> str:
+    try:
+        with path.open("rb") as f:
+            return decode_bytes(f.read(size))
+    except OSError:
+        return ""
+
+
+def _is_ccda_clinical_document(path: Path) -> bool:
+    head = _sniff_head(path, 2048)
+    return "ClinicalDocument" in head and "urn:hl7-org:v3" in head
+
+
+def _is_ihe_xdm_metadata(path: Path) -> bool:
+    head = _sniff_head(path, 4096)
+    return any(
+        marker in head
+        for marker in (
+            "urn:oasis:names:tc:ebxml-regrep",
+            "SubmitObjectsRequest",
+            "ExtrinsicObject",
+            "RegistryPackage",
+            "IHE_XDM",
+            "ClinicalDocument",
+        )
+    )
+
+
+def _inspect_ccda_bundle(directory: Path) -> tuple[Path | None, list[Path]]:
+    """Verify whether `directory` is a legitimate IHE_XDM C-CDA bundle.
+
+    Returns (metadata_anchor_path, sorted_doc_xml_paths) if verified, else (None, []).
+    Case-insensitive so behavior is identical on Windows, macOS, and Linux.
+    """
+    if not directory.is_dir():
+        return None, []
+    anchor: Path | None = None
+    doc_candidates: list[Path] = []
+    try:
+        for entry in directory.iterdir():
+            if not entry.is_file():
+                continue
+            name_up = entry.name.upper()
+            if name_up == "METADATA.XML":
+                anchor = entry
+            elif _CCDA_DOC_RE.match(entry.name):
+                doc_candidates.append(entry)
+    except OSError:
+        return None, []
+
+    if anchor is None or not doc_candidates:
+        return None, []
+
+    doc_candidates.sort(key=lambda p: p.name.lower())
+    # Require positive evidence: either a DOC*.XML is an HL7 ClinicalDocument
+    # or METADATA.XML itself contains IHE_XDM / ebXML registry markers.
+    verified_docs = [p for p in doc_candidates if _is_ccda_clinical_document(p)]
+    if verified_docs:
+        return anchor, verified_docs
+    if _is_ihe_xdm_metadata(anchor):
+        return anchor, doc_candidates
+    return None, []
+
+
+class HealthBundleScanCache:
+    """Scan-local cache avoiding repeated ancestor walks and directory scans during file discovery."""
+
+    def __init__(self) -> None:
+        self.gh_roots: dict[Path, Path | None] = {}
+        self.dir_entries: dict[Path, list[Path]] = {}
+        self.ccda_bundles: dict[Path, tuple[Path | None, list[Path]]] = {}
+
+    def get_dir_files(self, directory: Path) -> list[Path]:
+        files = self.dir_entries.get(directory)
+        if files is None:
+            try:
+                files = [p for p in directory.iterdir() if p.is_file()]
+            except OSError:
+                files = []
+            self.dir_entries[directory] = files
+        return files
+
+    def get_ccda_bundle(self, directory: Path) -> tuple[Path | None, list[Path]]:
+        info = self.ccda_bundles.get(directory)
+        if info is None:
+            info = _inspect_ccda_bundle(directory)
+            self.ccda_bundles[directory] = info
+        return info
+
+
+def is_ignored_health_export_file(path: Path, *, cache: HealthBundleScanCache | None = None) -> bool:
     """Skip non-anchor telemetry/helper files inside multi-file health export bundles."""
     parts_lower = [p.lower() for p in path.parts]
     if any("_html viewers" in p or "do not import" in p for p in parts_lower):
         return True
 
     # 1. Google Health Takeout: keep ONLY 3 anchor files (user_profile.csv, MedicalRecords.csv, UserConversations.csv)
-    gh_root = _find_google_health_root(path)
+    gh_root = _find_google_health_root(path, dir_cache=cache.gh_roots if cache else None)
     if gh_root is not None:
         try:
             rel = path.relative_to(gh_root).as_posix().lower()
@@ -155,24 +263,187 @@ def is_ignored_health_export_file(path: Path) -> bool:
 
     parent = path.parent
     name_low = path.name.lower()
+    siblings = cache.get_dir_files(parent) if cache is not None else None
 
     # 2. Oura export bundle: anchor on oura_daily-sleep_*.csv; ignore sibling oura_*.csv
     if name_low.startswith("oura_") and path.suffix.lower() == ".csv":
         if not name_low.startswith("oura_daily-sleep_"):
-            if any(parent.glob("oura_daily-sleep_*.csv")):
+            if siblings is not None:
+                has_sleep = any(
+                    f.name.lower().startswith("oura_daily-sleep_") and f.suffix.lower() == ".csv"
+                    for f in siblings
+                )
+            else:
+                has_sleep = any(
+                    f.is_file() and f.name.lower().startswith("oura_daily-sleep_") and f.suffix.lower() == ".csv"
+                    for f in parent.iterdir()
+                ) if parent.is_dir() else False
+            if has_sleep:
                 return True
 
     # 3. Withings export bundle: anchor on weight.csv; ignore sibling helper CSVs/README
     if name_low in {"other.csv", "height.csv", "user.csv", "account.csv", "readme.txt"}:
-        if (parent / "weight.csv").is_file() and (parent / "other.csv").is_file():
+        if siblings is not None:
+            names_low = {f.name.lower() for f in siblings}
+            has_withings = "weight.csv" in names_low and "other.csv" in names_low
+        else:
+            has_withings = (parent / "weight.csv").is_file() and (parent / "other.csv").is_file()
+        if has_withings:
             return True
 
-    # 4. Kaiser IHE_XDM C-CDA bundle: anchor on METADATA.XML; ignore individual DOC*.XML & STYLE.XSL
-    if (parent / "METADATA.XML").is_file() and path.name.upper() != "METADATA.XML":
-        if path.suffix.upper() in {".XML", ".XSL"}:
-            return True
+    # 4. Verified IHE_XDM C-CDA bundle: anchor on METADATA.XML; ignore ONLY verified DOC*.XML & XSL bundle stylesheets
+    if path.suffix.upper() in {".XML", ".XSL"} and path.name.upper() != "METADATA.XML":
+        anchor, doc_files = cache.get_ccda_bundle(parent) if cache is not None else _inspect_ccda_bundle(parent)
+        if anchor is not None:
+            if path.suffix.upper() == ".XSL":
+                return True
+            doc_names_low = {d.name.lower() for d in doc_files}
+            if name_low in doc_names_low:
+                return True
 
     return False
+
+
+_GOOGLE_HEALTH_PA_SUBFOLDERS = (
+    "Steps",
+    "Distance",
+    "Floors",
+    "Calories",
+    "Active Minutes",
+    "Daily Resting Heart Rate",
+    "Daily Heart Rate Variability",
+    "Daily Readiness",
+    "Daily Oxygen Saturation",
+    "Daily Respiratory Rate",
+    "Demographic Vo2max",
+    "Cardio Acute Chronic Workload Ratio",
+    "Weight",
+    "Body Fat",
+    "Daily Sleep Temperature Derivations",
+)
+
+
+def find_health_bundle_companions(anchor_path: Path) -> list[Path]:
+    """Return sorted companion files contributing to a multi-file health export anchor.
+
+    Used by the scanner's sidecar/dependency fingerprinting so modifications, additions,
+    moves, or deletions of companion files trigger a rescan of the owning anchor item.
+    """
+    parent = anchor_path.parent
+    name_low = anchor_path.name.lower()
+
+    # 1. Oura Ring export bundle (anchor: oura_daily-sleep_*.csv)
+    if name_low.startswith("oura_daily-sleep_") and anchor_path.suffix.lower() == ".csv" and parent.is_dir():
+        companions: list[Path] = []
+        try:
+            for f in parent.iterdir():
+                if not f.is_file():
+                    continue
+                fl = f.name.lower()
+                if fl.startswith("oura_") and f.suffix.lower() == ".csv" and not fl.startswith("oura_daily-sleep_"):
+                    companions.append(f.resolve())
+        except OSError:
+            pass
+        return sorted(companions, key=lambda p: str(p).lower())
+
+    # 2. Withings export bundle (anchor: weight.csv alongside other.csv)
+    if name_low == "weight.csv" and parent.is_dir():
+        other_p = parent / "other.csv"
+        if other_p.is_file():
+            companions = [other_p.resolve()]
+            height_p = parent / "height.csv"
+            if height_p.is_file():
+                companions.append(height_p.resolve())
+            return sorted(companions, key=lambda p: str(p).lower())
+
+    # 3. Google Health / Fitbit Takeout bundle (anchor: User Profile_GoogleData/user_profile.csv)
+    if name_low == "user_profile.csv" and parent.name == "User Profile_GoogleData":
+        gh_root = _find_google_health_root(anchor_path)
+        if gh_root is not None:
+            companions = []
+            pa = gh_root / "Physical Activity_GoogleData"
+            if pa.is_dir():
+                for sub in _GOOGLE_HEALTH_PA_SUBFOLDERS:
+                    sub_dir = pa / sub
+                    if sub_dir.is_dir():
+                        companions.extend(p.resolve() for p in sub_dir.glob("*.csv") if p.is_file())
+            hfd = gh_root / "Health Fitness Data_GoogleData"
+            if hfd.is_dir():
+                for pat in ("UserSleepStages_*.csv", "UserSleepScores_*.csv", "UserSleeps_*.csv", "UserExercises_*.csv"):
+                    companions.extend(p.resolve() for p in hfd.glob(pat) if p.is_file())
+            return sorted(set(companions), key=lambda p: str(p).lower())
+
+    # 4. Verified IHE_XDM C-CDA bundle (anchor: METADATA.XML)
+    if anchor_path.name.upper() == "METADATA.XML" and parent.is_dir():
+        anchor, doc_files = _inspect_ccda_bundle(parent)
+        if anchor is not None and doc_files:
+            return sorted((p.resolve() for p in doc_files), key=lambda p: str(p).lower())
+
+    return []
+
+
+def resolve_health_bundle_anchor(path: Path) -> Path | None:
+    """If `path` is a companion file of a multi-file health export bundle (even if just deleted),
+    return the owning anchor Path when that anchor exists on disk.
+    """
+    parent = path.parent
+    name_low = path.name.lower()
+
+    # 1. Google Health Takeout companion CSV -> User Profile_GoogleData/user_profile.csv
+    gh_root = _find_google_health_root(path)
+    if gh_root is not None:
+        anchor = gh_root / "User Profile_GoogleData" / "user_profile.csv"
+        try:
+            rel = path.relative_to(gh_root).as_posix().lower()
+        except ValueError:
+            rel = ""
+        anchors = {
+            "user profile_googledata/user_profile.csv",
+            "health fitness data_googledata/medicalrecords.csv",
+            "health fitness data_googledata/userconversations.csv",
+        }
+        if rel and rel not in anchors and anchor.is_file():
+            return anchor.resolve()
+
+    if not parent.is_dir():
+        return None
+
+    # 2. Oura companion CSV -> sibling oura_daily-sleep_*.csv
+    if name_low.startswith("oura_") and path.suffix.lower() == ".csv" and not name_low.startswith("oura_daily-sleep_"):
+        try:
+            sleep_anchors = sorted(
+                (
+                    f.resolve()
+                    for f in parent.iterdir()
+                    if f.is_file() and f.name.lower().startswith("oura_daily-sleep_") and f.suffix.lower() == ".csv"
+                ),
+                key=lambda p: p.name.lower(),
+            )
+            if sleep_anchors:
+                return sleep_anchors[0]
+        except OSError:
+            pass
+
+    # 3. Withings companion CSV -> sibling weight.csv
+    if name_low in {"other.csv", "height.csv"}:
+        weight_p = parent / "weight.csv"
+        if weight_p.is_file():
+            return weight_p.resolve()
+
+    # 4. C-CDA companion DOC*.XML -> sibling METADATA.XML (if verified or if anchor exists with IHE_XDM)
+    if _CCDA_DOC_RE.match(path.name):
+        anchor, _ = _inspect_ccda_bundle(parent)
+        if anchor is not None:
+            return anchor.resolve()
+        # Even if the last DOC*.XML was just deleted, still route to METADATA.XML if present
+        try:
+            for f in parent.iterdir():
+                if f.is_file() and f.name.upper() == "METADATA.XML":
+                    return f.resolve()
+        except OSError:
+            pass
+
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -1197,8 +1468,9 @@ class CcdaMedicalRecordExtractor(BaseExtractor):
     def can_handle(self, path: Path, sniff_bytes: bytes) -> bool:
         if path.suffix.upper() != ".XML":
             return False
-        if path.name.upper() == "METADATA.XML" and any(path.parent.glob("DOC*.XML")):
-            return True
+        if path.name.upper() == "METADATA.XML":
+            anchor, docs = _inspect_ccda_bundle(path.parent)
+            return anchor is not None and bool(docs)
         head = decode_bytes(sniff_bytes[:1024])
         return "ClinicalDocument" in head and "urn:hl7-org:v3" in head
 
@@ -1390,7 +1662,10 @@ class CcdaMedicalRecordExtractor(BaseExtractor):
             source_platform = "local_file"
             institution = "Medical Record"
 
-        xml_files = sorted(path.parent.glob("DOC*.XML")) if is_bundle else [path]
+        if is_bundle:
+            _, xml_files = _inspect_ccda_bundle(path.parent)
+        else:
+            xml_files = [path]
         records: list[ExtractedHealthClinicalRecord] = []
         seen_keys: set[str] = set()
         for xp in xml_files:

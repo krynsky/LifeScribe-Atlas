@@ -450,7 +450,53 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
     if (!action && method === 'GET') {
       const detail = getEffectiveItemDetail(itemsData, itemId);
       if (!detail) throw new Error(`Demo item not found: ${itemId}`);
-      return detail as T;
+      const allChunks = Array.isArray(detail.chunks) ? detail.chunks : [];
+      const allChildren = Array.isArray(detail.children) ? detail.children : [];
+      return {
+        ...detail,
+        chunks_total: detail.chunks_total ?? allChunks.length,
+        chunks_offset: 0,
+        chunks_has_prev: false,
+        chunks_has_more: false,
+        children_total: detail.children_total ?? allChildren.length,
+        children_offset: 0,
+        children_has_more: false,
+      } as T;
+    }
+    if (action === 'chunks' && method === 'GET') {
+      const detail = getEffectiveItemDetail(itemsData, itemId);
+      if (!detail) throw new Error(`Demo item not found: ${itemId}`);
+      const allChunks = Array.isArray(detail.chunks) ? detail.chunks : [];
+      const off = Math.max(0, Number(params.get('offset') || 0));
+      const lim = Math.max(1, Math.min(1000, Number(params.get('limit') || 200)));
+      const sliced = allChunks.slice(off, off + lim);
+      return {
+        item_id: itemId,
+        total: allChunks.length,
+        offset: off,
+        limit: lim,
+        has_prev: off > 0,
+        has_more: off + sliced.length < allChunks.length,
+        matched_chunk_id: null,
+        matched_chunk_index: null,
+        chunks: sliced,
+      } as T;
+    }
+    if (action === 'children' && method === 'GET') {
+      const detail = getEffectiveItemDetail(itemsData, itemId);
+      if (!detail) throw new Error(`Demo item not found: ${itemId}`);
+      const allChildren = Array.isArray(detail.children) ? detail.children : [];
+      const off = Math.max(0, Number(params.get('offset') || 0));
+      const lim = Math.max(1, Math.min(1000, Number(params.get('limit') || 200)));
+      const sliced = allChildren.slice(off, off + lim);
+      return {
+        item_id: itemId,
+        total: allChildren.length,
+        offset: off,
+        limit: lim,
+        has_more: off + sliced.length < allChildren.length,
+        children: sliced,
+      } as T;
     }
     if (!action && method === 'PATCH' && init?.body) {
       const body = JSON.parse(String(init.body));

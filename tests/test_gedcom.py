@@ -18,14 +18,14 @@ SAMPLE_GED = """0 HEAD
 0 @I1@ INDI
 1 NAME Alex Morgan /Smith/
 2 GIVN Alex Morgan
-2 SURN Krynsky
+2 SURN Smith
 1 SEX M
 1 BIRT
 2 DATE 14 MAR 1972
 2 PLAC Evanston, Illinois, United States
 1 OCCU
 2 DATE 2007
-2 PLAC X PRIZE Foundation, Santa Monica, California, United States
+2 PLAC Acme Foundation, Santa Monica, California, United States
 1 RESI
 2 ADDR
 3 CITY Pasadena
@@ -38,13 +38,13 @@ SAMPLE_GED = """0 HEAD
 1 FAMC @F2@
 1 OBJE
 2 FORM jpg
-2 FILE https://example.com/mark.jpg
+2 FILE https://example.com/alex.jpg
 2 _PRIM Y
 2 _CUTOUT Y
 0 @I2@ INDI
-1 NAME Sofia Maria /Krynsky/
+1 NAME Sofia Maria /Smith/
 2 GIVN Sofia Maria
-2 SURN Krynsky
+2 SURN Smith
 1 SEX F
 1 BIRT
 2 DATE 10 JUN 1974
@@ -52,8 +52,8 @@ SAMPLE_GED = """0 HEAD
 1 FAMS @F1@
 0 @I3@ INDI
 1 NAME Jordan /Smith/
-2 GIVN Alexander
-2 SURN Krynsky
+2 GIVN Jordan
+2 SURN Smith
 1 SEX M
 1 BIRT
 2 DATE 18 OCT 2001
@@ -62,23 +62,23 @@ SAMPLE_GED = """0 HEAD
 1 NAME Clara Elena /Vega/
 2 GIVN Clara Elena
 2 SURN Vega
-2 _MARNM Krynsky
+2 _MARNM Smith
 1 SEX F
 1 BIRT
 2 DATE 12 SEP 1945
 1 DEAT Y
 2 DATE 15 MAY 2010
 2 PLAC Pasadena, California, United States
-1 OCCU Hairdresser
+1 OCCU Designer
 1 FAMS @F2@
 0 @I6@ INDI
 1 NAME Arthur /Smith/
 2 GIVN Arthur
-2 SURN Krynsky
+2 SURN Smith
 1 SEX M
 1 BIRT
 2 DATE 4 MAY 1944
-2 PLAC Buenos Aires, Argentina
+2 PLAC Rosario, Argentina
 1 DEAT Y
 2 DATE 8 MAY 2021
 1 FAMS @F2@
@@ -86,15 +86,15 @@ SAMPLE_GED = """0 HEAD
 0 @I11@ INDI
 1 NAME Martha /Smith/
 2 GIVN Martha
-2 SURN Krynsky
+2 SURN Smith
 1 SEX F
 1 BIRT
-2 DATE 5 DEC 1950
+2 DATE 5 DEC 1952
 1 FAMS @F4@
 0 @I12@ INDI
 1 NAME Philip /Smith/
-2 GIVN Phillip
-2 SURN Krynsky
+2 GIVN Philip
+2 SURN Smith
 1 SEX M
 1 BIRT
 2 DATE 19 FEB 1984
@@ -141,17 +141,17 @@ def test_gedcom_extractor_parses_rich_fields(tmp_path: Path) -> None:
     assert res.metadata["family_count"] == 3
 
     by_x = {i["xref"]: i for i in res.metadata["individuals"]}
-    mark = by_x["@I1@"]
-    assert mark["birth_date"] == "1972-03-14"
-    assert mark["emails"] == ["alex@example.com"]
-    assert mark["residences"] == [{"place": "Pasadena, California, United States", "date": ""}]
-    assert mark["description"]["hair"] == "Brown"
-    assert mark["primary_photo_url"] == "https://example.com/mark.jpg"
+    alex = by_x["@I1@"]
+    assert alex["birth_date"] == "1972-03-14"
+    assert alex["emails"] == ["alex@example.com"]
+    assert alex["residences"] == [{"place": "Pasadena, California, United States", "date": ""}]
+    assert alex["description"]["hair"] == "Brown"
+    assert alex["primary_photo_url"] == "https://example.com/alex.jpg"
 
     mom = by_x["@I5@"]
-    assert mom["married_surname"] == "Krynsky"
+    assert mom["married_surname"] == "Smith"
     assert mom["death_date"] == "2010-05-15"
-    assert mom["occupations"][0]["title"] == "Hairdresser"
+    assert mom["occupations"][0]["title"] == "Designer"
 
 
 def test_gedcom_kinship_and_safe_people_enrichment(tmp_path: Path) -> None:
@@ -169,16 +169,16 @@ def test_gedcom_kinship_and_safe_people_enrichment(tmp_path: Path) -> None:
                 id, display_name, preferred_name, given_name, family_name, legal_name,
                 is_primary_user, relationship, birth_date, birth_place, status, created_at, updated_at
             ) VALUES (
-                'person_self', 'Mark Krynsky', '', 'Mark', 'Krynsky', '',
+                'person_self', 'Alex Smith', '', 'Alex', 'Smith', '',
                 1, 'self', '1972-03-14', '', 'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
             )
             """
         )
-    alex = people.create_person(display_name="Jordan Smith", birth_date="--10-31")
-    alicia = people.create_person(display_name="Elena Smith")
+    jordan = people.create_person(display_name="Jordan Smith", birth_date="--10-18")
+    clara_elena = people.create_person(display_name="Elena Smith")
     martha = people.create_person(display_name="Martha Smith")
-    phillip = people.create_person(display_name="Phillip Smith")
-    esther = people.create_person(display_name="Elena Rivera")
+    philip = people.create_person(display_name="Philip Smith")
+    sofia = people.create_person(display_name="Sofia Smith")
 
     ged_path = tmp_path / "MyHeritage - Family Tree - 1850 to 2022.ged"
     ged_path.write_text(SAMPLE_GED, encoding="utf-8")
@@ -231,32 +231,32 @@ def test_gedcom_kinship_and_safe_people_enrichment(tmp_path: Path) -> None:
     assert by_x["@I11@"]["kinship_label"] == "Stepmother"
     assert by_x["@I12@"]["kinship_label"] == "Half-Brother"
 
-    # Verify yearless birthday upgrade for Alexander (--10-31 -> 2001-10-18)
-    alex_after = people.get_person(alex["id"])
-    assert alex_after["birth_date"] == "2001-10-18"
-    assert alex_after["relationship"] == "child"
+    # Verify yearless birthday upgrade for Jordan (--10-18 -> 2001-10-18)
+    jordan_after = people.get_person(jordan["id"])
+    assert jordan_after["birth_date"] == "2001-10-18"
+    assert jordan_after["relationship"] == "child"
 
-    # Verify Clara Elena Vega (_MARNM Krynsky) linked & enriched Elena Smith as parent
-    alicia_after = people.get_person(alicia["id"])
-    assert alicia_after["relationship"] == "parent"
-    assert alicia_after["birth_date"] == "1945-09-12"
-    assert "Mother" in alicia_after["notes"]
+    # Verify Clara Elena Vega (_MARNM Smith) linked & enriched Elena Smith as parent
+    clara_after = people.get_person(clara_elena["id"])
+    assert clara_after["relationship"] == "parent"
+    assert clara_after["birth_date"] == "1945-09-12"
+    assert "Mother" in clara_after["notes"]
 
     # Verify Martha is Stepmother (relationship='family', NOT 'parent')
     martha_after = people.get_person(martha["id"])
     assert martha_after["relationship"] == "family"
     assert "Stepmother" in martha_after["notes"]
 
-    # Verify Phillip is sibling + got birth_date & birth_place
-    phillip_after = people.get_person(phillip["id"])
-    assert phillip_after["relationship"] == "sibling"
-    assert phillip_after["birth_date"] == "1984-02-19"
-    assert phillip_after["birth_place"] == "Culver City, California, United States"
+    # Verify Philip is sibling + got birth_date & birth_place
+    philip_after = people.get_person(philip["id"])
+    assert philip_after["relationship"] == "sibling"
+    assert philip_after["birth_date"] == "1984-02-19"
+    assert philip_after["birth_place"] == "Culver City, California, United States"
 
-    # Verify Esther matched via First+Last token (Sofia Maria Krynsky -> Elena Rivera)
-    esther_after = people.get_person(esther["id"])
-    assert esther_after["relationship"] == "spouse"
-    assert esther_after["birth_date"] == "1974-06-10"
+    # Verify Sofia matched via First+Last token (Sofia Maria Smith -> Sofia Smith)
+    sofia_after = people.get_person(sofia["id"])
+    assert sofia_after["relationship"] == "spouse"
+    assert sofia_after["birth_date"] == "1974-06-10"
 
     # Verify unlinked historical ancestor stays in genealogy_individuals without bloating people
     assert by_x["@I99@"]["person_id"] is None
@@ -265,4 +265,4 @@ def test_gedcom_kinship_and_safe_people_enrichment(tmp_path: Path) -> None:
     with db.write() as conn:
         item_row = conn.execute("SELECT id FROM items LIMIT 1").fetchone()
         resolve_gedcom_metadata_in_tx(conn, item_id=item_row["id"], metadata=res.metadata)
-    assert people.get_person(alicia["id"])["notes"].count("[Genealogy]") == 1
+    assert people.get_person(clara_elena["id"])["notes"].count("[Genealogy]") == 1

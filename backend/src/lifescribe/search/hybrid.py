@@ -93,6 +93,20 @@ class HybridSearchEngine:
         self.db = db
         self.embedder = embedder
 
+    def is_semantic_configured(self) -> bool:
+        """Return True if a semantic embedding provider/override and sqlite-vec index are available."""
+        if self.embedder is None or not self.db.vec_available:
+            return False
+        if self.embedder._embed_override is None:
+            cfg = self.embedder.get_config()
+            if cfg.get("provider", "none") == "none":
+                return False
+        with self.db.read() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunk_vectors'"
+            ).fetchone()
+            return row is not None
+
     def search(
         self,
         query: str,
@@ -107,13 +121,15 @@ class HybridSearchEngine:
         tag: str | None = None,
         person_id: str | None = None,
         privacy_label: str | None = None,
+        extra_where_clauses: list[str] | None = None,
+        extra_params: list[Any] | None = None,
         limit: int = 12,
         max_per_item: int = MAX_CHUNKS_PER_ITEM,
         use_semantic: bool = True,
     ) -> dict[str, Any]:
         """Run hybrid search returning diversified chunk hits with RRF scores and source provenance."""
-        where_clauses: list[str] = []
-        params: list[Any] = []
+        where_clauses: list[str] = list(extra_where_clauses or [])
+        params: list[Any] = list(extra_params or [])
 
         if domain:
             where_clauses.append("i.domain = ?")
@@ -183,7 +199,7 @@ class HybridSearchEngine:
                     FROM chunks_fts f
                     JOIN items i ON i.id = f.item_id
                     WHERE chunks_fts MATCH ? {where_sql}
-                    ORDER BY bm25_score ASC
+                    ORDER BY bm25_score ASC, f.chunk_id ASC
                     LIMIT ?
                     """,
                     [tier_q, *params, candidate_k],

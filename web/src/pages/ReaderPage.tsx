@@ -594,11 +594,11 @@ export function ReaderPage() {
     [sharedFilterParams],
   );
 
-  // Non-blocking filter-aware facets (keeps previous data while updating so UI stays snappy)
+  // Non-blocking filter-aware facets (deferred when facets drawer is collapsed or reading full-width)
   const { data: filteredFacets, isFetching: filteredFacetsFetching } = useQuery({
     queryKey: ['reader-filtered-facets', sharedFilterParams],
     queryFn: () => api.getFilteredFacets(sharedFilterParams),
-    enabled: browseMode === 'all' && hasAnyActiveFilter,
+    enabled: browseMode === 'all' && hasAnyActiveFilter && !readingItemId && (facetsOpen || mobileFacetsOpen),
     placeholderData: keepPreviousData,
     staleTime: 15000,
   });
@@ -614,19 +614,22 @@ export function ReaderPage() {
     staleTime: 20000,
   });
 
-  // Main All Items feed query
+  // Main All Items feed query (keyed by effective mode & semantic readiness)
+  const effectiveSearchMode = debouncedQ && searchMode === 'hybrid' && semanticAvailable ? 'hybrid' : 'lexical';
   const { data: feedResults, isLoading: feedLoading } = useQuery({
-    queryKey: ['reader-items', sharedFilterParams, effectiveSort, offset, limit, searchMode],
+    queryKey: ['reader-items', sharedFilterParams, effectiveSort, offset, limit, effectiveSearchMode],
     queryFn: () =>
       api.searchItems({
         ...sharedFilterParams,
         include_preview: true,
-        search_mode: debouncedQ && searchMode === 'hybrid' && semanticAvailable ? 'hybrid' : 'lexical',
+        search_mode: effectiveSearchMode,
         sort: effectiveSort,
         offset,
         limit,
       }),
     enabled: browseMode === 'all',
+    placeholderData: keepPreviousData,
+    staleTime: 10000,
   });
 
   const feedItems = feedResults?.items ?? [];
@@ -713,16 +716,95 @@ export function ReaderPage() {
 
   const personHistoryItems = personHistory?.items ?? [];
 
-  // Full-width Reader item detail query
+  // Full-width Reader item detail query (centers chunk window on matched chunk when searching)
+  const activeMatchChunkId = useMemo(() => {
+    if (!readingItemId) return null;
+    const hit =
+      feedItems.find((it) => it.id === readingItemId) ||
+      personHistoryItems.find((it) => it.id === readingItemId);
+    return hit?.match_chunk_id ?? null;
+  }, [readingItemId, feedItems, personHistoryItems]);
+
+  const activeReadSearchQuery = browseMode === 'all' ? debouncedQ.trim() : personHistoryQuery.trim();
+
   const {
-    data: activeReadItem,
+    data: fetchedReadItem,
     isLoading: readItemLoading,
     isError: readItemError,
   } = useQuery({
-    queryKey: ['item-detail', readingItemId],
-    queryFn: () => api.getItem(readingItemId!),
+    queryKey: ['item-detail', readingItemId, activeMatchChunkId ?? null, activeReadSearchQuery || ''],
+    queryFn: () =>
+      api.getItem(readingItemId!, {
+        around_chunk_id: activeMatchChunkId ?? undefined,
+        q: activeReadSearchQuery || undefined,
+      }),
     enabled: Boolean(readingItemId),
   });
+
+  // Extra chunk window state for large (>200 chunk) documents
+  const [loadedChunkWindow, setLoadedChunkWindow] = useState<{
+    itemId: string;
+    startOffset: number;
+    endOffset: number;
+    chunks: NonNullable<typeof fetchedReadItem>['chunks'];
+    loadingMore: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    setLoadedChunkWindow(null);
+  }, [readingItemId, fetchedReadItem?.chunks_offset]);
+
+  const activeReadItem = useMemo(() => {
+    if (!fetchedReadItem) return undefined;
+    if (loadedChunkWindow && loadedChunkWindow.itemId === fetchedReadItem.id) {
+      const total = fetchedReadItem.chunks_total ?? loadedChunkWindow.chunks.length;
+      return {
+        ...fetchedReadItem,
+        chunks: loadedChunkWindow.chunks,
+        chunks_offset: loadedChunkWindow.startOffset,
+        chunks_has_prev: loadedChunkWindow.startOffset > 0,
+        chunks_has_more: loadedChunkWindow.endOffset < total,
+      };
+    }
+    return fetchedReadItem;
+  }, [fetchedReadItem, loadedChunkWindow]);
+
+  const loadAdjacentChunks = useCallback(
+    async (direction: 'prev' | 'next') => {
+      if (!activeReadItem) return;
+      const pageSize = 200;
+      const curStart = activeReadItem.chunks_offset ?? 0;
+      const curEnd = curStart + activeReadItem.chunks.length;
+      const nextOffset = direction === 'prev' ? Math.max(0, curStart - pageSize) : curEnd;
+      const nextLimit = direction === 'prev' ? curStart - nextOffset : pageSize;
+      if (nextLimit <= 0) return;
+
+      setLoadedChunkWindow({
+        itemId: activeReadItem.id,
+        startOffset: curStart,
+        endOffset: curEnd,
+        chunks: activeReadItem.chunks,
+        loadingMore: true,
+      });
+      try {
+        const res = await api.getItemChunks(activeReadItem.id, { offset: nextOffset, limit: nextLimit });
+        const merged =
+          direction === 'prev'
+            ? [...res.chunks, ...activeReadItem.chunks]
+            : [...activeReadItem.chunks, ...res.chunks];
+        setLoadedChunkWindow({
+          itemId: activeReadItem.id,
+          startOffset: direction === 'prev' ? res.offset : curStart,
+          endOffset: direction === 'prev' ? curEnd : res.offset + res.chunks.length,
+          chunks: merged,
+          loadingMore: false,
+        });
+      } catch {
+        setLoadedChunkWindow((prev) => (prev ? { ...prev, loadingMore: false } : null));
+      }
+    },
+    [activeReadItem],
+  );
 
   // Bulk triage mutation
   const bulkMutation = useMutation({
@@ -1677,18 +1759,54 @@ export function ReaderPage() {
               Could not load this item.
             </div>
           ) : activeReadItem ? (
-            <ReaderContent
-              item={activeReadItem}
-              viewMode={chatViewMode}
-              highlightQuery={effectiveHighlight}
-              activeMatchIndex={activeMatchIdx}
-              onMatchCountChange={handleMatchCountChange}
-              dateFrom={activeDateFrom}
-              dateTo={activeDateTo}
-              onAliasClick={handleAliasClick}
-              onPersonClick={(pid, pname) => jumpToPersonUnified(pid, pname)}
-              onOpenItem={(childId) => openFullReader(childId, readingReturnTo || 'all')}
-            />
+            <>
+              {activeReadItem.chunks_has_prev && (
+                <div className="mx-auto mb-3 flex max-w-3xl items-center justify-between rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900">
+                  <span>
+                    Showing chunks {(activeReadItem.chunks_offset ?? 0) + 1}–
+                    {(activeReadItem.chunks_offset ?? 0) + activeReadItem.chunks.length} of{' '}
+                    {(activeReadItem.chunks_total ?? activeReadItem.chunks.length).toLocaleString()}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={loadedChunkWindow?.loadingMore}
+                    onClick={() => loadAdjacentChunks('prev')}
+                    className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                  >
+                    {loadedChunkWindow?.loadingMore ? 'Loading…' : 'Load earlier sections'}
+                  </button>
+                </div>
+              )}
+              <ReaderContent
+                item={activeReadItem}
+                viewMode={chatViewMode}
+                highlightQuery={effectiveHighlight}
+                activeMatchIndex={activeMatchIdx}
+                onMatchCountChange={handleMatchCountChange}
+                dateFrom={activeDateFrom}
+                dateTo={activeDateTo}
+                onAliasClick={handleAliasClick}
+                onPersonClick={(pid, pname) => jumpToPersonUnified(pid, pname)}
+                onOpenItem={(childId) => openFullReader(childId, readingReturnTo || 'all')}
+              />
+              {activeReadItem.chunks_has_more && (
+                <div className="mx-auto mt-4 flex max-w-3xl items-center justify-between rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs text-stone-700">
+                  <span>
+                    Showing chunks {(activeReadItem.chunks_offset ?? 0) + 1}–
+                    {(activeReadItem.chunks_offset ?? 0) + activeReadItem.chunks.length} of{' '}
+                    {(activeReadItem.chunks_total ?? activeReadItem.chunks.length).toLocaleString()}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={loadedChunkWindow?.loadingMore}
+                    onClick={() => loadAdjacentChunks('next')}
+                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-50"
+                  >
+                    {loadedChunkWindow?.loadingMore ? 'Loading…' : 'Load more sections'}
+                  </button>
+                </div>
+              )}
+            </>
           ) : null}
         </div>
       </div>

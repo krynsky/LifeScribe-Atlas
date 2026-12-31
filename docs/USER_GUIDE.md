@@ -121,7 +121,7 @@ LifeScribe Atlas indexes your files **in place** without copying your original a
 - **Browser Drag-and-Drop Uploads** are also available on the Import page for one-off files; these are stored in `<data_dir>/uploads/` as managed uploads.
 
 ### Supported Data Sources & Extractors
-LifeScribe Atlas currently includes **37 dedicated extractors** (plus 1 fallback inventory recorder) supporting **57 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance. Unzip downloaded archive bundles into a folder and register it on the **Import** page — Atlas detects each format automatically:
+LifeScribe Atlas currently includes **38 dedicated extractors** (plus 1 fallback inventory recorder) supporting **57 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance. Unzip downloaded archive bundles into a folder and register it on the **Import** page — Atlas detects each format automatically:
 
 | Category | Extractors | Supported Data Sources / Formats |
 | :--- | ---: | :--- |

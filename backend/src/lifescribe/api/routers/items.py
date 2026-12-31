@@ -105,64 +105,145 @@ def search_items(
     parsed_types = [t.strip() for t in content_types.split(",") if t.strip()] if content_types else None
 
     if search_mode == "hybrid" and q.strip():
-        hybrid_res = rt.hybrid.search(
-            q.strip(),
+        if rt.hybrid.is_semantic_configured():
+            where_clauses, where_params = rt.items._build_search_where(
+                domain=domain,
+                content_type=content_type,
+                content_types=parsed_types,
+                source_platform=source_platform,
+                extension=extension,
+                extraction_status=extraction_status,
+                availability=availability,
+                source_id=source_id,
+                privacy_label=privacy_label,
+                year_from=year_from,
+                year_to=year_to,
+                date_from=date_from,
+                date_to=date_to,
+                month_day=month_day,
+                country=country,
+                city=city,
+                tag=tag,
+                tag_type=tag_type,
+                person_id=person_id,
+                concept_id=concept_id,
+                unclassified_only=unclassified_only,
+                include_children=include_children,
+                exclude_containers=exclude_containers,
+                has_text=has_text,
+                has_notes=has_notes,
+                has_location=has_location,
+            )
+            hybrid_cap = 200
+            hybrid_res = rt.hybrid.search(
+                q.strip(),
+                extra_where_clauses=where_clauses,
+                extra_params=where_params,
+                limit=hybrid_cap,
+                max_per_item=1,
+                use_semantic=True,
+            )
+            if hybrid_res.get("semantic_used"):
+                hits = hybrid_res.get("hits", [])
+                snippets: dict[str, str] = {}
+                match_sources: dict[str, list[str]] = {}
+                match_chunk_ids: dict[str, int] = {}
+                ordered_ids: list[str] = []
+                for h in hits:
+                    iid = str(h.get("item_id") or "")
+                    if not iid or iid in snippets:
+                        continue
+                    ordered_ids.append(iid)
+                    snippets[iid] = str(h.get("snippet") or h.get("text") or "")[:300]
+                    match_sources[iid] = list(h.get("match_sources") or ["lexical"])
+                    cid = h.get("chunk_id")
+                    if cid is not None:
+                        match_chunk_ids[iid] = int(cid)
+
+                hydrated = rt.items.hydrate_items_by_ids(
+                    ordered_ids,
+                    include_preview=include_preview,
+                    snippets=snippets,
+                    match_sources=match_sources,
+                    match_chunk_ids=match_chunk_ids,
+                )
+                if sort == "date_desc":
+                    hydrated.sort(
+                        key=lambda it: (
+                            it.get("primary_date") is None,
+                            "" if it.get("primary_date") is None else str(it.get("primary_date")),
+                        ),
+                        reverse=False,
+                    )
+                    # Sort non-null dates descending, nulls last, deterministic id tie-breaker
+                    non_null = [it for it in hydrated if it.get("primary_date")]
+                    nulls = [it for it in hydrated if not it.get("primary_date")]
+                    non_null.sort(key=lambda it: (str(it.get("primary_date")), str(it.get("title") or "")), reverse=True)
+                    nulls.sort(key=lambda it: (str(it.get("title") or "").lower(), str(it["id"])))
+                    hydrated = non_null + nulls
+                elif sort == "date_asc":
+                    hydrated.sort(
+                        key=lambda it: (
+                            0 if it.get("primary_date") else 1,
+                            str(it.get("primary_date") or ""),
+                            str(it.get("title") or "").lower(),
+                            str(it["id"]),
+                        )
+                    )
+                elif sort == "title_asc":
+                    hydrated.sort(key=lambda it: (str(it.get("title") or "").lower(), str(it["id"])))
+                elif sort == "size_desc":
+                    hydrated.sort(key=lambda it: (-int(it.get("file_size") or 0), str(it.get("title") or "").lower(), str(it["id"])))
+                elif sort == "updated_desc":
+                    hydrated.sort(key=lambda it: (str(it.get("updated_at") or ""), str(it["id"])), reverse=True)
+
+                total = len(hydrated)
+                return {
+                    "total": total,
+                    "offset": offset,
+                    "limit": limit,
+                    "semantic_used": True,
+                    "bounded_total": total >= hybrid_cap,
+                    "items": hydrated[offset : offset + limit],
+                }
+
+        # Lexical fallback when semantic embeddings are not configured or unavailable:
+        # shares identical filter semantics, exact stable totals, and full pagination with lexical search.
+        lex_res = rt.items.search_items(
+            q=q,
             domain=domain,
             content_type=content_type,
-            date_from=date_from or (f"{year_from}-01-01" if year_from else None),
-            date_to=date_to or (f"{year_to}-12-31" if year_to else None),
+            content_types=parsed_types,
+            source_platform=source_platform,
+            extension=extension,
+            extraction_status=extraction_status,
+            availability=availability,
+            source_id=source_id,
+            privacy_label=privacy_label,
+            year_from=year_from,
+            year_to=year_to,
+            date_from=date_from,
+            date_to=date_to,
+            month_day=month_day,
             country=country,
             city=city,
             tag=tag,
-            privacy_label=privacy_label,
-            limit=min(max((offset + limit) * 2, 60), 200),
-            max_per_item=1,
-            use_semantic=True,
-        )
-        hits = hybrid_res.get("hits", [])
-        snippets: dict[str, str] = {}
-        match_sources: dict[str, list[str]] = {}
-        ordered_ids: list[str] = []
-        for h in hits:
-            iid = str(h.get("item_id") or "")
-            if not iid or iid in snippets:
-                continue
-            ordered_ids.append(iid)
-            snippets[iid] = str(h.get("snippet") or h.get("text") or "")[:300]
-            match_sources[iid] = list(h.get("match_sources") or ["lexical"])
-
-        hydrated = rt.items.hydrate_items_by_ids(
-            ordered_ids,
+            tag_type=tag_type,
+            person_id=person_id,
+            concept_id=concept_id,
+            unclassified_only=unclassified_only,
+            include_children=include_children,
+            exclude_containers=exclude_containers,
+            has_text=has_text,
+            has_notes=has_notes,
+            has_location=has_location,
             include_preview=include_preview,
-            snippets=snippets,
-            match_sources=match_sources,
+            sort=sort,
+            offset=offset,
+            limit=limit,
         )
-        if parsed_types:
-            ct_set = set(parsed_types)
-            hydrated = [it for it in hydrated if it["content_type"] in ct_set]
-        if source_platform:
-            hydrated = [it for it in hydrated if it["source_platform"] == source_platform]
-        if source_id:
-            hydrated = [it for it in hydrated if it["source_id"] == source_id]
-        if availability:
-            hydrated = [it for it in hydrated if it["availability"] == availability]
-        if extraction_status:
-            hydrated = [it for it in hydrated if it["extraction_status"] == extraction_status]
-        if unclassified_only:
-            hydrated = [it for it in hydrated if it["domain"] in ("Unclassified", "Misc")]
-        if has_notes:
-            hydrated = [it for it in hydrated if str(it.get("user_notes") or "").strip()]
-        if has_location:
-            hydrated = [it for it in hydrated if it.get("places")]
-
-        total = len(hydrated)
-        return {
-            "total": total,
-            "offset": offset,
-            "limit": limit,
-            "semantic_used": bool(hybrid_res.get("semantic_used")),
-            "items": hydrated[offset : offset + limit],
-        }
+        lex_res["semantic_used"] = False
+        return lex_res
 
     return rt.items.search_items(
         q=q,
@@ -386,11 +467,66 @@ def purge_missing_items(request: Request, body: PurgeMissingRequest) -> dict[str
 
 
 @router.get("/{item_id}")
-def get_item(request: Request, item_id: str) -> dict[str, Any]:
-    item = request.app.state.runtime.items.get_detail(item_id)
+def get_item(
+    request: Request,
+    item_id: str,
+    chunk_offset: int = Query(0, ge=0),
+    chunk_limit: int = Query(200, ge=1, le=1000),
+    around_chunk_id: int | None = Query(default=None, ge=1),
+    q: str | None = Query(default=None, max_length=2000),
+    child_offset: int = Query(0, ge=0),
+    child_limit: int = Query(200, ge=1, le=1000),
+) -> dict[str, Any]:
+    item = request.app.state.runtime.items.get_detail(
+        item_id,
+        chunk_offset=chunk_offset,
+        chunk_limit=chunk_limit,
+        around_chunk_id=around_chunk_id,
+        match_query=q,
+        child_offset=child_offset,
+        child_limit=child_limit,
+    )
     if not item:
         raise HTTPException(status_code=404, detail="Item not found.")
     return item
+
+
+@router.get("/{item_id}/chunks")
+def get_item_chunks(
+    request: Request,
+    item_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=1000),
+    around_chunk_id: int | None = Query(default=None, ge=1),
+    q: str | None = Query(default=None, max_length=2000),
+) -> dict[str, Any]:
+    res = request.app.state.runtime.items.get_item_chunks(
+        item_id,
+        offset=offset,
+        limit=limit,
+        around_chunk_id=around_chunk_id,
+        match_query=q,
+    )
+    if not res:
+        raise HTTPException(status_code=404, detail="Item not found.")
+    return res
+
+
+@router.get("/{item_id}/children")
+def get_item_children(
+    request: Request,
+    item_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=1000),
+) -> dict[str, Any]:
+    res = request.app.state.runtime.items.get_item_children(
+        item_id,
+        offset=offset,
+        limit=limit,
+    )
+    if not res:
+        raise HTTPException(status_code=404, detail="Item not found.")
+    return res
 
 
 @router.patch("/{item_id}")
