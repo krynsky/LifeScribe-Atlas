@@ -393,8 +393,9 @@ LifeScribe Atlas/
 
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — end-to-end user guide for importing, organizing, and exploring your atlas
 - [docs/sms-and-calls-import.md](docs/sms-and-calls-import.md) — importing SMS Backup & Restore and Google Voice archives
-- [ARCHITECTURE.md](ARCHITECTURE.md) — system architecture, schema, and design principles
-- [BACKLOG.md](BACKLOG.md) — planned features and deferred v2 items
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system architecture, schema, and design principles
+- [docs/BACKLOG.md](docs/BACKLOG.md) — planned features and deferred v2 items
+- [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) — UI layout, typography, chart, and drawer style guide
 
 ---
 
