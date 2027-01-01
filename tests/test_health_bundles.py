@@ -234,7 +234,11 @@ def test_capabilities_matches_registered_extractors_and_docs() -> None:
     assert caps["extractors"] == registered_names
 
     dedicated = [n for n in registered_names if n != UnsupportedInventoryExtractor.name]
-    assert caps["dedicated_extractor_count"] == len(dedicated) == 38
+    assert caps["dedicated_extractor_count"] == len(dedicated) == 41
+
+    # Ensure all 3 career extractors are exposed in capabilities
+    for career_name in ("ssa_earnings", "linkedin_export", "resume_docx"):
+        assert career_name in caps["extractors"]
 
     # Ensure all 9 health extractors are exposed in capabilities
     for health_name in (
