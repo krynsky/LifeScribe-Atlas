@@ -20,6 +20,7 @@ from lifescribe.config import (
 )
 from lifescribe.db.connection import Database
 from lifescribe.db.repositories.analytics import AnalyticsRepository
+from lifescribe.db.repositories.career import CareerRepository
 from lifescribe.db.repositories.chat import ChatRepository
 from lifescribe.db.repositories.finance import FinanceRepository
 from lifescribe.db.repositories.health import HealthRepository
@@ -86,6 +87,7 @@ class AppRuntime:
         self.people.ensure_initial_sync()
         self.genealogy = GenealogyRepository(self.db, thumbnails_dir=cfg.thumbnails_dir)
         self.finance = FinanceRepository(self.db)
+        self.career = CareerRepository(self.db)
         self.health = HealthRepository(self.db)
         self.settings = SettingsRepository(self.db)
         self.taxonomy = TaxonomyRepository(self.db, self.settings)

@@ -76,6 +76,7 @@ LifeScribe Atlas organizes your personal digital footprint into two main sidebar
 | **Reader** | Unified full-width archive reader with **Lexical (FTS5)** & **Hybrid** semantic search, **All Items** and **By Person** modes (with rich Person Header), **Feed / Compact / Grid** views, **Timeline Scrubber Strip**, shared date scope, Slack/IRC/Raw chat renderers, inline voicemail/audio playback, and Prev/Next stepping |
 | **Family** | Six sub-views: **Overview**, interactive **Family Tree** (GEDCOM with Hourglass/Ancestors/Descendants modes & locally cached portraits), **Directory**, **Milestones**, **Roots** ancestral & migration map, and **DNA & Heritage** (23andMe) |
 | **Finance** | Personal financial dashboard across Quicken, Mint, Simplifi, Schwab, and Vanguard exports — **Overview** (with Platform Lifelines & cash flow), **Spending & Cash Flow** (category trends & merchants), **Investing Journey**, and **Ledger Explorer** |
+| **Career** | Five-tab career chronicle across LinkedIn exports, SSA Earnings Records, Resumes, Tax documents, Partner/Owner Finance ledgers, scanned business cards, and work media — **Overview** (Career Lifelines & SSA Earnings Progression), **Role History**, **Compensation & Tax**, **Ventures & Partnerships**, and **Business Cards & Media** |
 | **Health** | Five-tab personal health & clinical hub — **Overview** (multi-year Coverage Strip & Interactive Anatomy), **Biometrics** (body composition, HRV/VO2max/RHR, activity intensity, sleep architecture), **Workouts**, **Labs** (with Blood Pressure trend), and **Genetics** |
 | **Chat** | Grounded tool-calling RAG chat with cross-hub **Ask Atlas** deep links, Domain/Person/Date scoping, inspectable tool traces, clickable citations, and Markdown export — powered by local or opt-in cloud LLMs |
 
@@ -95,12 +96,13 @@ LifeScribe Atlas organizes your personal digital footprint into two main sidebar
 
 ## 📦 Supported Formats & Data Sources
 
-LifeScribe Atlas includes **38 dedicated extractors** (plus 1 fallback inventory recorder) under `backend/src/lifescribe/extractors/` supporting **57 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance:
+LifeScribe Atlas includes **41 dedicated extractors** (plus 1 fallback inventory recorder) under `backend/src/lifescribe/extractors/` supporting **58 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance:
 
 | Category | Extractors | Supported Data Sources / Formats |
 |---|---:|---|
 | **Health & Clinical** | 9 | Google Health Takeout, FHIR JSON, Google Health Coach Chat, Oura, Withings, Wyze Scale, C-CDA Medical Records (XML), 23andMe Health, Clinical PDFs |
 | **Finance** | 5 | Quicken (`.qif`), Mint CSV, Simplifi CSV, Charles Schwab CSV, Vanguard CSV |
+| **Career & Earnings** | 3 | LinkedIn Data Export (`.zip` / `Positions.csv`), SSA Earnings Record (`.xlsx` / `.csv`), Resume / CV (`.docx`) |
 | **Messaging, Email & Calls** | 7 | Outlook `.pst`, Outlook `.msg`, Google Voice (distinct `sms_log`, `call_log`, and `voicemail` with in-place MP3 streaming), SMS Backup & Restore XML, OPML / generic SMS XML, Trillian chat logs, Legacy ICQ logs |
 | **Social Media, Blogs & Web** | 6 | Instagram & Threads exports (with automatic SHA-256 cross-post deduplication), Facebook exports, Twitter/X archives, WordPress Markdown Archive Kit vaults, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML |
 | **Photos, Video & Transcripts** | 3 | Photos (EXIF, GPS, XMP, MWG-RS face tags), Videos (QuickTime/EXIF metadata via optional `exiftool`), Transcripts (`.srt`, `.vtt`, `.txt` sidecars) |

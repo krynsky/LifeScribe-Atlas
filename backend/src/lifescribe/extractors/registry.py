@@ -21,6 +21,11 @@ from lifescribe.extractors.archive_formats import (
     VcardExtractor,
     VisioVsdxExtractor,
 )
+from lifescribe.extractors.career_exports import (
+    LinkedInExportExtractor,
+    ResumeDocxExtractor,
+    SsaEarningsExtractor,
+)
 from lifescribe.extractors.gedcom import GedcomExtractor
 from lifescribe.extractors.geo import GEO_RESOLUTION_NOTE
 from lifescribe.extractors.google_voice import GoogleVoiceExtractor
@@ -146,6 +151,9 @@ class ExtractorRegistry:
             SimplifiCsvFinanceExtractor(),
             SchwabCsvFinanceExtractor(),
             VanguardCsvFinanceExtractor(),
+            SsaEarningsExtractor(),
+            LinkedInExportExtractor(),
+            ResumeDocxExtractor(),
             GoogleHealthTakeoutExtractor(),
             GoogleHealthFhirExtractor(),
             GoogleHealthCoachChatExtractor(),
@@ -233,7 +241,7 @@ def get_capabilities() -> dict[str, Any]:
             | TRANSCRIPT_EXTENSIONS
             | OUTLOOK_EXTENSIONS
             | ICQ_EXTENSIONS
-            | {".opml", ".ged", ".js", ".kml", ".qif", ".vcf", ".vsdx", ".bmpr", ".msg"}
+            | {".opml", ".ged", ".js", ".kml", ".qif", ".vcf", ".vsdx", ".bmpr", ".msg", ".zip"}
         ),
         "outlook_pst_available": pypff_available,
         "exiftool_available": bool(exiftool_path),

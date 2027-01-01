@@ -344,6 +344,92 @@ class ExtractedHealthClinicalRecord:
 
 
 @dataclass
+class ExtractedCareerPosition:
+    company: str
+    title: str
+    employment_type: str = "employee"
+    start_date: str = ""
+    end_date: str = ""
+    start_year: int | None = None
+    end_year: int | None = None
+    is_current: bool = False
+    location: str = ""
+    description: str = ""
+    source_platform: str = ""
+    dedupe_key: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "company": self.company,
+            "title": self.title,
+            "employment_type": self.employment_type,
+            "start_date": self.start_date,
+            "end_date": self.end_date,
+            "start_year": self.start_year,
+            "end_year": self.end_year,
+            "is_current": self.is_current,
+            "location": self.location,
+            "description": self.description,
+            "source_platform": self.source_platform,
+            "dedupe_key": self.dedupe_key,
+        }
+
+
+@dataclass
+class ExtractedCareerEarning:
+    tax_year: int
+    ss_earnings: float | None = None
+    medicare_earnings: float | None = None
+    w2_wages: float | None = None
+    k1_income: float | None = None
+    agi: float | None = None
+    employer_name: str = ""
+    source_kind: str = "ssa"
+    source_platform: str = "ssa"
+    notes: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "tax_year": self.tax_year,
+            "ss_earnings": self.ss_earnings,
+            "medicare_earnings": self.medicare_earnings,
+            "w2_wages": self.w2_wages,
+            "k1_income": self.k1_income,
+            "agi": self.agi,
+            "employer_name": self.employer_name,
+            "source_kind": self.source_kind,
+            "source_platform": self.source_platform,
+            "notes": self.notes,
+        }
+
+
+@dataclass
+class ExtractedCareerCredential:
+    kind: str  # 'education' | 'certification' | 'honor' | 'skill' | 'recommendation'
+    title: str
+    organization: str = ""
+    person_name: str = ""
+    issued_date: str = ""
+    end_date: str = ""
+    url: str = ""
+    description: str = ""
+    source_platform: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "title": self.title,
+            "organization": self.organization,
+            "person_name": self.person_name,
+            "issued_date": self.issued_date,
+            "end_date": self.end_date,
+            "url": self.url,
+            "description": self.description,
+            "source_platform": self.source_platform,
+        }
+
+
+@dataclass
 class ExtractedSubItem:
     """A child record extracted from an export bundle (e.g., a WordPress post in a WXR XML file)."""
 
@@ -387,6 +473,9 @@ class ExtractionResult:
     health_daily_metrics: list[ExtractedHealthDailyMetric] = field(default_factory=list)
     health_workouts: list[ExtractedHealthWorkout] = field(default_factory=list)
     health_clinical_records: list[ExtractedHealthClinicalRecord] = field(default_factory=list)
+    career_positions: list[ExtractedCareerPosition] = field(default_factory=list)
+    career_earnings: list[ExtractedCareerEarning] = field(default_factory=list)
+    career_credentials: list[ExtractedCareerCredential] = field(default_factory=list)
 
     @property
     def word_count(self) -> int:

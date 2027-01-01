@@ -121,12 +121,13 @@ LifeScribe Atlas indexes your files **in place** without copying your original a
 - **Browser Drag-and-Drop Uploads** are also available on the Import page for one-off files; these are stored in `<data_dir>/uploads/` as managed uploads.
 
 ### Supported Data Sources & Extractors
-LifeScribe Atlas currently includes **38 dedicated extractors** (plus 1 fallback inventory recorder) supporting **57 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance. Unzip downloaded archive bundles into a folder and register it on the **Import** page — Atlas detects each format automatically:
+LifeScribe Atlas currently includes **41 dedicated extractors** (plus 1 fallback inventory recorder) supporting **58 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance. Unzip downloaded archive bundles into a folder and register it on the **Import** page — Atlas detects each format automatically:
 
 | Category | Extractors | Supported Data Sources / Formats |
 | :--- | ---: | :--- |
 | **Health & Clinical** | 9 | Google Health Takeout, FHIR JSON, Google Health Coach Chat, Oura, Withings, Wyze Scale, C-CDA Medical Records (XML), 23andMe Health, Clinical PDFs |
 | **Finance** | 5 | Quicken (`.qif`), Mint CSV, Simplifi CSV, Charles Schwab CSV, Vanguard CSV |
+| **Career & Earnings** | 3 | LinkedIn Data Export (`.zip` / `Positions.csv`), SSA Earnings Record (`.xlsx` / `.csv`), Resume / CV (`.docx`) |
 | **Messaging, Email & Calls** | 7 | Outlook `.pst`, Outlook `.msg`, Google Voice (SMS, calls & voicemail MP3s), SMS Backup & Restore XML, OPML / generic SMS XML, Trillian chat logs, Legacy ICQ logs |
 | **Social Media, Blogs & Web** | 6 | Instagram & Threads exports (with cross-post dedup), Facebook exports, Twitter/X archives, WordPress Markdown Archive Kit vaults, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML |
 | **Photos, Video & Transcripts** | 3 | Photos (EXIF, GPS, XMP, MWG-RS face tags), Videos (QuickTime/EXIF metadata), Transcripts (`.srt`, `.vtt`, `.txt` sidecars) |

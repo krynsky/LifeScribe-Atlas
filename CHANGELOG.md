@@ -4,6 +4,21 @@ All notable changes to **LifeScribe Atlas** are documented in this file.
 
 ---
 
+## [0.5.0] — 2026-12-31
+
+### Added
+- **Career Hub (`/career`)**: New five-tab Insights hub (`Overview`, `Role History`, `Compensation & Tax`, `Ventures & Partnerships`, `Business Cards & Media`) with an `All Career | W-2 Roles | Partner / Owner` scope switcher, **Hide \$ / Show \$** privacy toggle, interactive HTML/CSS **Career Lifelines & Tenure Map**, Recharts **SSA Earnings Progression** chart (Taxed Medicare vs. Social Security earnings cross-referenced to active employers), Partner/Owner Finance ledger bridge (`business_entity`), scanned **Business Card Wall**, **Work Photos**, and ready-made shelves for **Conference Badges**, **Press Clippings**, and **Slide Decks**.
+- **3 New Career Extractors (41 dedicated extractors across 58 extensions)**:
+  - `LinkedInExportExtractor` (`.zip` / `.zip.zip` & `Positions.csv`): Extracts structured roles, education, certifications, honors, skills, and recommendations into the Career Hub, and unpacks `Shares.csv` (`social_post`), `Articles/**/*.html` (`blog_post`), and `messages.csv` (`chat_log`, grouped by conversation with `person` tags) into individual readable Reader items (automatically skipping duplicate sub-items when both Basic and Complete LinkedIn exports coexist in the same folder).
+  - `SsaEarningsExtractor` (`.xlsx` / `.csv`): Parses multi-decade Social Security Administration annual earnings records (Taxed Social Security & uncapped Taxed Medicare earnings).
+  - `ResumeDocxExtractor` (`.docx`): Extracts structured job history and bullet details from Word resumes to supplement LinkedIn.
+- **Database Migration (`015_career_hub.sql`) & Career API**: Added `career_positions`, `career_earnings`, `career_credentials`, and `career_company_links` tables along with `GET /api/career/overview` and `PATCH /api/career/company-link`.
+- **LinkedIn Social Filter Support**: Added `linkedin` to `ReaderPage` social platform filters (`All Social Platforms`), `DomainsPage` social classification, and `labels.ts` platform display labels.
+- **UI Style Guide (`docs/STYLE_GUIDE.md`)**: Documented the shared LifeScribe Atlas design system (typography scale, hero header + segmented pill tab bar anatomy, HTML/CSS swimlane standard, Recharts sizing, color tokens, and drawer/table rules) and linked it from `AGENTS.md`.
+- **Automatic LinkedIn Extractor Upgrade**: `ScanManager` detects previously indexed `linkedin_export` ZIPs missing unpacked post/article/message metadata and automatically upgrades them on Re-scan.
+
+---
+
 ## [0.4.3] — 2026-12-30
 
 ### Fixed

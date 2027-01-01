@@ -122,6 +122,7 @@ const SOCIAL_PLATFORM_KEYS = [
   'instagram',
   'facebook',
   'threads',
+  'linkedin',
   'google_buzz',
   'google_plus',
   'posterous',

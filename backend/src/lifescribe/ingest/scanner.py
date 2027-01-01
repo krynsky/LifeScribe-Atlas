@@ -13,6 +13,7 @@ from typing import Any
 from lifescribe.classify.rules import build_rule_resolution_index, classify_at_import
 from lifescribe.config import StorageConfig, utc_now_iso
 from lifescribe.db.connection import Database
+from lifescribe.db.repositories.career import CareerRepository
 from lifescribe.db.repositories.finance import FinanceRepository
 from lifescribe.db.repositories.health import HealthRepository
 from lifescribe.db.repositories.items import ItemsRepository
@@ -336,6 +337,7 @@ class ScanManager:
         self.sources_repo = SourcesRepository(db)
         self.items_repo = ItemsRepository(db)
         self.finance_repo = FinanceRepository(db)
+        self.career_repo = CareerRepository(db)
         self.health_repo = HealthRepository(db)
         self.rules_repo = RulesRepository(db)
         self.jobs_repo = JobsRepository(db)
@@ -657,14 +659,19 @@ class ScanManager:
             sidecar_hash = compute_sidecar_hash(fpath)
             existing = existing_by_path.get(path_str)
 
-            # 1. Fast skip unchanged file (unless a newly registered extractor now claims an unsupported item)
-            needs_extractor_upgrade = (
-                existing is not None
-                and (
-                    existing.get("extraction_status") == "unsupported"
-                    or existing.get("extractor_name") == "unsupported_inventory"
+            # 1. Fast skip unchanged file (unless a newly registered/upgraded extractor now claims it)
+            needs_extractor_upgrade = existing is not None and (
+                (
+                    (
+                        existing.get("extraction_status") == "unsupported"
+                        or existing.get("extractor_name") == "unsupported_inventory"
+                    )
+                    and self.registry.select(fpath).name != existing.get("extractor_name")
                 )
-                and self.registry.select(fpath).name != existing.get("extractor_name")
+                or (
+                    existing.get("extractor_name") == "linkedin_export"
+                    and '"posts_count"' not in (existing.get("metadata_json") or "")
+                )
             )
             if (
                 existing is not None
@@ -1331,6 +1338,31 @@ class ScanManager:
             )
         elif existing_item_id is not None:
             self.health_repo.replace_item_clinical_records(item_id, [])
+
+        # Persist structured Career Hub positions, SSA/tax earnings, and credentials
+        if extraction.career_positions:
+            self.career_repo.replace_item_positions(
+                item_id,
+                [p.to_dict() for p in extraction.career_positions],
+            )
+        elif existing_item_id is not None:
+            self.career_repo.replace_item_positions(item_id, [])
+
+        if extraction.career_earnings:
+            self.career_repo.replace_item_earnings(
+                item_id,
+                [e.to_dict() for e in extraction.career_earnings],
+            )
+        elif existing_item_id is not None:
+            self.career_repo.replace_item_earnings(item_id, [])
+
+        if extraction.career_credentials:
+            self.career_repo.replace_item_credentials(
+                item_id,
+                [c.to_dict() for c in extraction.career_credentials],
+            )
+        elif existing_item_id is not None:
+            self.career_repo.replace_item_credentials(item_id, [])
 
         # Generate lightweight content-hashed JPEG thumbnail for photos (max 600px)
         if gen_thumbs and fpath.suffix.lower() in PHOTO_EXTENSIONS:

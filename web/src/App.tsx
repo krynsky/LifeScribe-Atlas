@@ -5,6 +5,7 @@ import { IS_DEMO_MODE } from './lib/mediaUrls';
 import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
+const CareerPage = lazy(() => import('./pages/CareerPage').then((m) => ({ default: m.CareerPage })));
 const ChatPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatPage })));
 const DomainsPage = lazy(() => import('./pages/DomainsPage').then((m) => ({ default: m.DomainsPage })));
 const FamilyTreePage = lazy(() => import('./pages/FamilyTreePage').then((m) => ({ default: m.FamilyTreePage })));
@@ -72,6 +73,7 @@ export function App() {
                 <Route path="/family" element={<FamilyTreePage />} />
                 <Route path="/family-tree" element={<FamilyTreePage />} />
                 <Route path="/finance" element={<FinancePage />} />
+                <Route path="/career" element={<CareerPage />} />
                 <Route path="/tags" element={<TagsPage />} />
                 <Route path="/rules" element={<RulesTriagePage />} />
                 <Route path="/settings" element={<SettingsPage />} />

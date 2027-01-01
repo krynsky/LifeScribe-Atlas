@@ -57,6 +57,7 @@ This file captures project-level build workflows, architecture rules, and produc
 
 ## 4. Global Navigation, Drawers & UI Copy Conventions
 
+- **UI Style Guide**: Follow [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) for page layout, typography scale, hero header + segmented pill tab bar anatomy, HTML/CSS swimlanes (never scale fixed-`viewBox` SVGs with text), Recharts sizing, and color tokens so every hub stays visually uniform.
 - **Inspect always stays on-page**:
   - Every **Inspect** link across the entire app (Dashboard, Timeline, Map, Reader, etc.) must keep the user on the current page and open a slide-out drawer (`ItemInspectorDrawer` for individual items, `FilteredItemsDrawer` for groups/collections). Never redirect to `/explorer?inspect=...`.
 - **Sidebar Navigation structure**:

@@ -6,6 +6,7 @@ import {
   BookMarked,
   BookOpen,
   Bot,
+  Briefcase,
   ClipboardCheck,
   FolderOpen,
   FolderSync,
@@ -40,6 +41,7 @@ const INSIGHTS_NAV = [
   { to: '/reader', label: 'Reader', icon: BookOpen },
   { to: '/family', label: 'Family', icon: GitFork },
   { to: '/finance', label: 'Finance', icon: Landmark },
+  { to: '/career', label: 'Career', icon: Briefcase },
   { to: '/health', label: 'Health', icon: HeartPulse },
   { to: '/chat', label: 'Chat', icon: Bot },
 ];

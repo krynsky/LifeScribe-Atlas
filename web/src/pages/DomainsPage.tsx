@@ -8,6 +8,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  Briefcase,
   Building2,
   Camera,
   CheckCircle2,
@@ -99,6 +100,7 @@ const SOCIAL_PLATFORMS = new Set([
   'facebook',
   'instagram',
   'threads',
+  'linkedin',
   'google_plus',
   'google_buzz',
   'posterous',
@@ -175,6 +177,7 @@ interface DomainHubMeta {
 
 const DOMAIN_HUBS: Record<string, DomainHubMeta> = {
   Finance: { to: '/finance', label: 'Open Finance Hub', shortLabel: 'Finance', icon: Landmark },
+  Career: { to: '/career', label: 'Open Career Hub', shortLabel: 'Career', icon: Briefcase },
   Health: { to: '/health', label: 'Open Health Hub', shortLabel: 'Health', icon: HeartPulse },
   Genealogy: { to: '/family', label: 'Open Family Hub', shortLabel: 'Family', icon: GitFork },
   'Travel & Places': { to: '/map', label: 'Open Travel Map', shortLabel: 'Map', icon: Globe2 },

@@ -2563,6 +2563,152 @@ export interface UserGuideResponse {
   content: string;
 }
 
+export interface CareerRoleEntry {
+  id: number;
+  item_id: string;
+  title: string;
+  employment_type: string;
+  start_date: string;
+  end_date: string;
+  start_year: number | null;
+  end_year: number | null;
+  is_current: boolean;
+  location: string;
+  description: string;
+  source_platform: string;
+}
+
+export interface CareerBusinessCard {
+  item_id: string;
+  title: string;
+  rel_path: string;
+  primary_date: string | null;
+  matched_company_key: string;
+  matched_company: string;
+  ocr_excerpt: string;
+  email: string;
+  phone: string;
+  card_title: string;
+}
+
+export interface CareerFinanceEntitySummary {
+  business_entity: string;
+  tx_count: number;
+  min_year: number | null;
+  max_year: number | null;
+  total_inflow: number;
+  total_outflow: number;
+  account_count: number;
+}
+
+export interface CareerCompanyChapter {
+  normalized_company: string;
+  company: string;
+  employment_type: string;
+  equity_pct: string;
+  entity_type: string;
+  finance_business_entity: string;
+  notes: string;
+  start_year: number | null;
+  end_year: number | null;
+  is_current: boolean;
+  location: string;
+  sources: string[];
+  source_item_ids: string[];
+  roles: CareerRoleEntry[];
+  business_cards: CareerBusinessCard[];
+  finance_summary: CareerFinanceEntitySummary | null;
+  peak_annual_earnings: number | null;
+  avg_annual_earnings: number | null;
+  earnings_years_count: number;
+  age_at_start: number | null;
+}
+
+export interface CareerEarningYear {
+  year: number;
+  ss_earnings: number | null;
+  medicare_earnings: number | null;
+  w2_wages: number | null;
+  k1_income: number | null;
+  agi: number | null;
+  effective_earnings: number;
+  primary_source: string;
+  employers: string[];
+  sources: string[];
+  item_ids: string[];
+}
+
+export interface CareerTaxDoc {
+  item_id: string;
+  title: string;
+  primary_date: string | null;
+  tax_year: number | null;
+  doc_type: string;
+  source_platform: string;
+  rel_path: string;
+}
+
+export interface CareerCredential {
+  id: number;
+  item_id: string;
+  kind: string;
+  title: string;
+  organization: string;
+  person_name: string;
+  issued_date: string;
+  end_date: string;
+  url: string;
+  description: string;
+  source_platform: string;
+}
+
+export interface CareerOverviewResponse {
+  scope: string;
+  kpis: {
+    company_count: number;
+    total_companies: number;
+    employee_companies: number;
+    partner_companies: number;
+    min_year: number | null;
+    max_year: number | null;
+    career_span_years: number;
+    peak_earnings: number | null;
+    peak_earnings_year: number | null;
+    latest_earnings: number | null;
+    latest_earnings_year: number | null;
+    cumulative_earnings: number;
+    earnings_years_count: number;
+    business_cards_count: number;
+    work_photos_count: number;
+    career_items_count: number;
+  };
+  companies: CareerCompanyChapter[];
+  all_companies_count: number;
+  partner_ventures: CareerCompanyChapter[];
+  finance_entities: CareerFinanceEntitySummary[];
+  earnings_yearly: CareerEarningYear[];
+  tax_documents: CareerTaxDoc[];
+  business_cards: CareerBusinessCard[];
+  work_photos: {
+    item_id: string;
+    title: string;
+    primary_date: string | null;
+    year: number | null;
+    rel_path: string;
+  }[];
+  slide_decks: { item_id?: string; id?: string; title: string; primary_date: string | null; content_type: string; rel_path: string }[];
+  conference_badges: { item_id?: string; id?: string; title: string; primary_date: string | null; content_type: string; rel_path: string }[];
+  press_clippings: { item_id?: string; id?: string; title: string; primary_date: string | null; content_type: string; rel_path: string }[];
+  credentials: {
+    education: CareerCredential[];
+    certification: CareerCredential[];
+    honor: CareerCredential[];
+    skill: CareerCredential[];
+    recommendation: CareerCredential[];
+  };
+  colleagues: { id: string; display_name: string; mention_count: number }[];
+}
+
 export const api = {
   getSystemStatus: () => apiFetch<SystemStatus>('/api/system/status'),
   getUserGuide: () => apiFetch<UserGuideResponse>('/api/docs/user-guide'),
@@ -2975,6 +3121,21 @@ export const api = {
   getGenealogyHeritage: () => apiFetch<GenealogyHeritageResponse>('/api/genealogy/heritage'),
   getFinanceOverview: (scope = 'all') =>
     apiFetch<FinanceOverviewResponse>(`/api/finance/overview${buildQueryString({ scope })}`),
+  getCareerOverview: (scope = 'all') =>
+    apiFetch<CareerOverviewResponse>(`/api/career/overview${buildQueryString({ scope })}`),
+  updateCareerCompanyLink: (payload: {
+    normalized_company: string;
+    display_company?: string;
+    employment_type?: string;
+    equity_pct?: string;
+    entity_type?: string;
+    finance_business_entity?: string;
+    notes?: string;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/career/company-link', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   getFinanceSpending: (params?: {
     scope?: string;
     year?: number | null;

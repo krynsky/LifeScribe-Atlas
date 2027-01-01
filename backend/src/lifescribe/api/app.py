@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from lifescribe import __version__
-from lifescribe.api.routers import analytics, chat, docs, enrichment, finance, genealogy, health, items, jobs, people, profile, rules, search, sources, storage, taxonomy
+from lifescribe.api.routers import analytics, career, chat, docs, enrichment, finance, genealogy, health, items, jobs, people, profile, rules, search, sources, storage, taxonomy
 from lifescribe.api.routers.enrichment import is_lan_request_authenticated
 from lifescribe.api.runtime import AppRuntime
 
@@ -162,6 +162,7 @@ def create_app(
     app.include_router(people.router)
     app.include_router(genealogy.router)
     app.include_router(finance.router)
+    app.include_router(career.router)
     app.include_router(health.router)
     app.include_router(taxonomy.router)
     app.include_router(analytics.router)
