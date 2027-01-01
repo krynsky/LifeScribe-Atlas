@@ -638,6 +638,15 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
   if (pathname === '/api/genealogy/milestones') return bundle.genealogy_milestones as T;
   if (pathname === '/api/genealogy/heritage') return bundle.genealogy_heritage as T;
 
+  // --- Career ---
+  if (pathname === '/api/career/overview') {
+    const scope = params.get('scope') || 'all';
+    return (bundle.career_overview_by_scope?.[scope] || bundle.career_overview_by_scope?.all) as T;
+  }
+  if (pathname === '/api/career/company-link') {
+    return {} as T;
+  }
+
   // --- Finance ---
   if (pathname === '/api/finance/overview') {
     const scope = params.get('scope') || 'all';

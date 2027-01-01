@@ -176,6 +176,12 @@ def export_demo_static(out_root: Path | None = None) -> Path:
                     "personal": get_json("/api/finance/overview?scope=personal"),
                     "Cascadia Spatial Studio": get_json("/api/finance/overview?scope=Cascadia%20Spatial%20Studio"),
                 },
+                # Career
+                "career_overview_by_scope": {
+                    "all": get_json("/api/career/overview?scope=all"),
+                    "employee": get_json("/api/career/overview?scope=employee"),
+                    "partner": get_json("/api/career/overview?scope=partner"),
+                },
                 "finance_spending_by_scope": {
                     "all": get_json("/api/finance/spending?scope=all"),
                     "personal": get_json("/api/finance/spending?scope=personal"),

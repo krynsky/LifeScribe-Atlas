@@ -22,7 +22,7 @@ from lifescribe.db.repositories.taxonomy import LIFE_PILLARS_PRESET
 from lifescribe.demo.seed_structured import seed_finance, seed_genealogy_and_dna, seed_health
 
 DEMO_PERSONA_NAME = "Alicia Smith"
-DEMO_SEED_VERSION = "2026.1-alicia-smith"
+DEMO_SEED_VERSION = "2026.2-alicia-smith"
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 
@@ -1289,6 +1289,77 @@ def seed_demo_archive(target_dir: Path) -> Path:
                 json.dumps([{"tool": "search_archive", "args": {"date_from": "2016-07-16", "date_to": "2016-07-16"}, "summary": "Found 5 matching records on 2016-07-16"}]),
                 now,
             ),
+        )
+
+        # 13b. Career Hub demo records for Alicia Smith (100% synthetic)
+        career_pos_spec = [
+            ("demo_doc_waterfront_brief", "Cascadia Spatial Studio", "cascadia spatial studio", "Co-Founder & Principal Landscape Architect", "founder", "Jan 2021", "", 2021, None, 1, "Seattle, WA", "Co-founded ecological landscape architecture & urban design studio with Priya Patel. Leading waterfront parks, greenways, and public-realm master plans.", "linkedin", "cascadia|cofounder|2021"),
+            ("demo_doc_waterfront_brief", "Puget Sound Urban Design", "puget sound urban design", "Senior Landscape Architect", "employee", "Mar 2016", "Dec 2020", 2016, 2020, 0, "Seattle, WA", "Directed civic park renovations, transit plaza greening, and shoreline habitat restoration projects across King County.", "linkedin", "puget|senior|2016"),
+            ("demo_doc_waterfront_brief", "Northwest Civic Landscapes", "northwest civic landscapes", "Project Landscape Architect", "employee", "Jun 2012", "Feb 2016", 2012, 2016, 0, "Portland, OR", "Managed site grading, native planting specifications, and community design charrettes for municipal parks.", "linkedin", "northwest|project|2012"),
+            ("demo_doc_waterfront_brief", "Greenway Planning Associates", "greenway planning associates", "Landscape Designer", "employee", "Sep 2009", "May 2012", 2009, 2012, 0, "Bellingham, WA", "Prepared CAD construction sets, trail corridor studies, and watershed visual impact assessments.", "resume", "greenway|designer|2009"),
+        ]
+        conn.executemany(
+            """
+            INSERT INTO career_positions(
+                item_id, company, normalized_company, title, employment_type,
+                start_date, end_date, start_year, end_year, is_current,
+                location, description, source_platform, dedupe_key
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            career_pos_spec,
+        )
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO career_company_links(
+                normalized_company, display_company, employment_type,
+                equity_pct, entity_type, finance_business_entity, notes, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?)
+            """,
+            (
+                "cascadia spatial studio",
+                "Cascadia Spatial Studio",
+                "founder",
+                "50%",
+                "LLC (Partnership)",
+                "Cascadia Spatial Studio",
+                "Co-founded with Priya Patel in January 2021.",
+                now,
+            ),
+        )
+        ssa_demo_rows = [
+            (2009, 46200, 46200), (2010, 52400, 52400), (2011, 56800, 56800), (2012, 64500, 64500),
+            (2013, 71200, 71200), (2014, 76800, 76800), (2015, 83400, 83400), (2016, 94500, 94500),
+            (2017, 102000, 102000), (2018, 110500, 110500), (2019, 118800, 118800), (2020, 124200, 124200),
+            (2021, 132000, 132000), (2022, 147000, 151800), (2023, 160200, 164500), (2024, 168600, 171200),
+            (2025, 174500, 174500),
+        ]
+        conn.executemany(
+            """
+            INSERT INTO career_earnings(
+                item_id, tax_year, ss_earnings, medicare_earnings,
+                source_kind, source_platform
+            ) VALUES (?,?,?,?,?,?)
+            """,
+            [("demo_doc_waterfront_brief", yr, ss, med, "ssa", "ssa") for yr, ss, med in ssa_demo_rows],
+        )
+        demo_creds = [
+            ("demo_doc_waterfront_brief", "education", "Master of Landscape Architecture (MLA)", "University of Washington", "", "2007", "2009", "", "Urban Ecological Design Studio; Puget Sound Estuary Fellowship", "linkedin"),
+            ("demo_doc_waterfront_brief", "certification", "LEED AP Neighborhood Development", "U.S. Green Building Council", "", "2015", "", "", "Active credential", "linkedin"),
+            ("demo_doc_waterfront_brief", "honor", "ASLA Honor Award — Waterfront Urban Design", "American Society of Landscape Architects", "", "2024", "", "", "Recognized for the Seattle Waterfront terraced shoreline design.", "linkedin"),
+            ("demo_doc_waterfront_brief", "skill", "Urban Design", "", "", "", "", "", "", "linkedin"),
+            ("demo_doc_waterfront_brief", "skill", "Landscape Architecture", "", "", "", "", "", "", "linkedin"),
+            ("demo_doc_waterfront_brief", "skill", "GIS & Spatial Analysis", "", "", "", "", "", "", "linkedin"),
+            ("demo_doc_waterfront_brief", "skill", "Ecological Restoration", "", "", "", "", "", "", "linkedin"),
+            ("demo_doc_waterfront_brief", "recommendation", "Co-Founder & Senior Landscape Architect", "Cascadia Spatial Studio", "Priya Patel", "2025-03-10", "", "", "Alicia combines ecological rigor with an extraordinary eye for how people actually inhabit public spaces. Building Cascadia Spatial Studio together has been the highlight of my career.", "linkedin"),
+        ]
+        conn.executemany(
+            """
+            INSERT INTO career_credentials(
+                item_id, kind, title, organization, person_name,
+                issued_date, end_date, url, description, source_platform
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,
+            demo_creds,
         )
 
         # 14. Completed Scan Job record so Workspace -> Import shows clean history
