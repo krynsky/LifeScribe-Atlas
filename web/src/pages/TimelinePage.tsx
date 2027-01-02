@@ -65,6 +65,7 @@ import { CalendarDatePicker } from '../components/CalendarDatePicker';
 import { FilteredItemsDrawer, type FilteredItemsDrawerRequest } from '../components/FilteredItemsDrawer';
 import { ItemInspectorDrawer } from '../components/ItemInspectorDrawer';
 import { MiniMapPreview } from '../components/MiniMapPreview';
+import { TimelineGapPanel } from '../components/TimelineGapPanel';
 import { TimelineOnThisDayView } from '../components/TimelineOnThisDayView';
 import { TimelineYearHeatmap } from '../components/TimelineYearHeatmap';
 import { TimelineYearReviewPanel } from '../components/TimelineYearReviewPanel';
@@ -228,6 +229,7 @@ export function TimelinePage() {
   const [chartMode, setChartMode] = useState<'bar' | 'area'>('bar');
   const [overviewMetric, setOverviewMetric] = useState<'items' | 'words'>('items');
   const [reviewYear, setReviewYear] = useState<number | null>(null);
+  const [gapExplainYear, setGapExplainYear] = useState<number | null>(null);
 
   // On This Day view state
   const [otdMonthDay, setOtdMonthDay] = useState<string>(() => {
@@ -280,6 +282,12 @@ export function TimelinePage() {
     queryKey: ['analytics-timeline-year-review', reviewYear, filters],
     queryFn: () => api.getAnalyticsTimelineYearReview({ ...filters, year: reviewYear! }),
     enabled: viewMode === 'overview' && reviewYear !== null,
+  });
+
+  const { data: gapExplainData, isLoading: isGapExplainLoading } = useQuery({
+    queryKey: ['analytics-timeline-gap-explain', gapExplainYear, filters],
+    queryFn: () => api.getAnalyticsTimelineGapExplain({ ...filters, year: gapExplainYear! }),
+    enabled: viewMode === 'overview' && gapExplainYear !== null,
   });
 
   const { data: otdData, isLoading: isOtdLoading } = useQuery({
@@ -1873,6 +1881,63 @@ export function TimelinePage() {
               </div>
             )}
 
+            {/* Quiet & Missing Years ("Ask What Is Missing") Strip */}
+            {granularity === 'year' && series.length >= 2 && (() => {
+              const countsByYear = new Map<number, number>();
+              for (const r of series) countsByYear.set(r.year_from, r.total);
+              const sortedCounts = [...countsByYear.values()].sort((a, b) => a - b);
+              const median = sortedCounts[Math.floor(sortedCounts.length / 2)] || 0;
+              const minY = series[0].year_from;
+              const maxY = series[series.length - 1].year_from;
+              const quietThreshold = Math.max(1, Math.floor(median * 0.25));
+              const candidates: Array<{ year: number; count: number }> = [];
+              for (let y = minY; y <= maxY; y += 1) {
+                const c = countsByYear.get(y) ?? 0;
+                if (c === 0 || (median >= 8 && c <= quietThreshold)) {
+                  candidates.push({ year: y, count: c });
+                }
+              }
+              candidates.sort((a, b) => (a.count !== b.count ? a.count - b.count : b.year - a.year));
+              const shown = candidates.slice(0, 12);
+              if (shown.length === 0) return null;
+              return (
+                <div className="mt-4 border-t border-stone-100 pt-3">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      Quiet &amp; Missing Years — Click to Explain Gap
+                    </span>
+                    <span className="text-[11px] text-stone-400">
+                      Median: <strong className="font-mono text-stone-600">{median.toLocaleString()}/yr</strong>
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {shown.map((q) => {
+                      const active = gapExplainYear === q.year;
+                      return (
+                        <button
+                          key={q.year}
+                          type="button"
+                          onClick={() => setGapExplainYear(active ? null : q.year)}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                            active
+                              ? 'border-amber-600 bg-amber-600 text-white'
+                              : q.count === 0
+                                ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-amber-300 hover:bg-amber-50/70'
+                          }`}
+                        >
+                          <span className="font-mono font-semibold">{q.year}</span>
+                          <span className={`font-mono text-[10px] ${active ? 'text-amber-100' : 'text-stone-500'}`}>
+                            ({q.count.toLocaleString()})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Life & Family Milestones Strip */}
             {(overviewData?.milestones?.length || 0) > 0 && (
               <div className="mt-4 border-t border-stone-100 pt-3">
@@ -1911,6 +1976,17 @@ export function TimelinePage() {
             )}
           </section>
 
+          {/* Ask What Is Missing — Coverage & Gap Analysis */}
+          {gapExplainYear !== null && (
+            <TimelineGapPanel
+              year={gapExplainYear}
+              data={gapExplainData}
+              isLoading={isGapExplainLoading}
+              onClose={() => setGapExplainYear(null)}
+              onClearFilters={() => setFilters({})}
+            />
+          )}
+
           {/* Interactive Year-in-Review Dossier */}
           {reviewYear !== null && (
             <TimelineYearReviewPanel
@@ -1922,6 +1998,7 @@ export function TimelinePage() {
               onInspectYear={(yr) => handleDrillPeriod(String(yr), yr, yr)}
               onInspectItem={(id) => setInspectItemId(id)}
               onJumpToMonth={jumpToMonth}
+              onExplainGap={(yr) => setGapExplainYear(yr)}
               onOpenTagDrawer={(conceptId, label) =>
                 setFilteredDrawer({
                   title: `Tag: ${label} (${reviewYear})`,
@@ -1986,6 +2063,16 @@ export function TimelinePage() {
                           >
                             {granularity === 'decade' ? 'Zoom' : granularity === 'year' ? 'Review' : 'Feed'}
                           </button>
+                          {granularity === 'year' && (
+                            <button
+                              type="button"
+                              onClick={() => setGapExplainYear(row.year_from)}
+                              className="font-medium text-amber-700 hover:text-amber-900 hover:underline"
+                              title={`Explain archive coverage and gaps for ${row.year_from}`}
+                            >
+                              Explain gap
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleDrillPeriod(row.period, row.year_from, row.year_to)}

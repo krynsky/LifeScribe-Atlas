@@ -164,6 +164,30 @@ def analytics_timeline_year_review(
     )
 
 
+@router.get("/timeline/gap-explain")
+def analytics_timeline_gap_explain(
+    request: Request,
+    year: int = Query(..., ge=1800, le=2100),
+    domain: str | None = None,
+    content_type: str | None = None,
+    source_platform: str | None = None,
+    country: str | None = None,
+    tag: str | None = None,
+    person_id: str | None = None,
+    concept_id: str | None = None,
+) -> dict[str, Any]:
+    return request.app.state.runtime.analytics.timeline_gap_explain(
+        year=year,
+        domain=domain,
+        content_type=content_type,
+        source_platform=source_platform,
+        country=country,
+        tag=tag,
+        person_id=person_id,
+        concept_id=concept_id,
+    )
+
+
 @router.get("/timeline/on-this-day")
 def analytics_timeline_on_this_day(
     request: Request,

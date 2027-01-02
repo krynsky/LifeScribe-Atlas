@@ -1007,6 +1007,123 @@ class PeopleRepository:
             ).fetchone()
             kinship_label = kin_row["kinship_label"] if kin_row else ""
 
+            # Build chronological format / platform arc ("Follow a Relationship Through Formats")
+            arc_rows = conn.execute(
+                """
+                SELECT
+                    i.id,
+                    i.title,
+                    i.primary_date,
+                    COALESCE(i.source_platform, '') AS source_platform,
+                    COALESCE(i.content_type, 'other') AS content_type
+                FROM items i
+                WHERE i.id IN (
+                    SELECT DISTINCT item_id FROM item_people WHERE person_id = ?
+                )
+                """,
+                (person_id,),
+            ).fetchall()
+
+            earliest_exchange: dict[str, Any] | None = None
+            latest_exchange: dict[str, Any] | None = None
+            lane_acc: dict[str, dict[str, Any]] = {}
+            arc_min_year: int | None = None
+            arc_max_year: int | None = None
+
+            for ar in arc_rows:
+                pdate = (ar["primary_date"] or "").strip()
+                plat = (ar["source_platform"] or "").strip()
+                ctype = (ar["content_type"] or "other").strip() or "other"
+
+                has_valid_year = len(pdate) >= 4 and pdate[:4].isdigit()
+                yr = int(pdate[:4]) if has_valid_year else None
+                if yr is not None and (yr < 1800 or yr > 2100):
+                    yr = None
+                    has_valid_year = False
+
+                if has_valid_year and pdate:
+                    if earliest_exchange is None or pdate < earliest_exchange["date"]:
+                        earliest_exchange = {
+                            "item_id": ar["id"],
+                            "title": ar["title"],
+                            "date": pdate,
+                            "source_platform": plat,
+                            "content_type": ctype,
+                        }
+                    if latest_exchange is None or pdate > latest_exchange["date"]:
+                        latest_exchange = {
+                            "item_id": ar["id"],
+                            "title": ar["title"],
+                            "date": pdate,
+                            "source_platform": plat,
+                            "content_type": ctype,
+                        }
+                    if yr is not None:
+                        arc_min_year = yr if arc_min_year is None else min(arc_min_year, yr)
+                        arc_max_year = yr if arc_max_year is None else max(arc_max_year, yr)
+
+                use_platform = bool(plat) and plat.lower() not in ("local_file", "local", "unknown")
+                lane_key = f"platform:{plat}" if use_platform else f"type:{ctype}"
+                lane = lane_acc.get(lane_key)
+                if lane is None:
+                    lane = {
+                        "lane_key": lane_key,
+                        "kind": "platform" if use_platform else "content_type",
+                        "source_platform": plat if use_platform else "",
+                        "content_type": ctype,
+                        "ct_counts": {},
+                        "item_count": 0,
+                        "first_date": None,
+                        "last_date": None,
+                        "first_year": None,
+                        "last_year": None,
+                    }
+                    lane_acc[lane_key] = lane
+
+                lane["item_count"] += 1
+                lane["ct_counts"][ctype] = lane["ct_counts"].get(ctype, 0) + 1
+                if has_valid_year and pdate:
+                    if lane["first_date"] is None or pdate < lane["first_date"]:
+                        lane["first_date"] = pdate
+                    if lane["last_date"] is None or pdate > lane["last_date"]:
+                        lane["last_date"] = pdate
+                    if yr is not None:
+                        lane["first_year"] = yr if lane["first_year"] is None else min(lane["first_year"], yr)
+                        lane["last_year"] = yr if lane["last_year"] is None else max(lane["last_year"], yr)
+
+            lanes: list[dict[str, Any]] = []
+            for lane in lane_acc.values():
+                dominant_ct = max(lane["ct_counts"].items(), key=lambda kv: kv[1])[0]
+                lanes.append(
+                    {
+                        "lane_key": lane["lane_key"],
+                        "kind": lane["kind"],
+                        "source_platform": lane["source_platform"],
+                        "content_type": dominant_ct,
+                        "item_count": lane["item_count"],
+                        "first_date": lane["first_date"],
+                        "last_date": lane["last_date"],
+                        "first_year": lane["first_year"],
+                        "last_year": lane["last_year"],
+                    }
+                )
+            lanes.sort(
+                key=lambda x: (
+                    x["first_date"] is None,
+                    x["first_date"] or "9999-99-99",
+                    -x["item_count"],
+                )
+            )
+
+            format_arc = {
+                "earliest_exchange": earliest_exchange,
+                "latest_exchange": latest_exchange,
+                "min_year": arc_min_year,
+                "max_year": arc_max_year,
+                "total_lanes": len(lanes),
+                "lanes": lanes,
+            }
+
             return {
                 "id": row["id"],
                 "display_name": row["display_name"],
@@ -1025,6 +1142,7 @@ class PeopleRepository:
                 "identities": identities,
                 "content_types": [{"content_type": r["content_type"], "count": int(r["count"])} for r in ct_rows],
                 "recent_items": [dict(r) for r in recent_rows],
+                "format_arc": format_arc,
                 "updated_at": row["updated_at"],
             }
 

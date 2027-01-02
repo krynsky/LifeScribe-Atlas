@@ -616,6 +616,100 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
     const yr = params.get('year') || '2025';
     return (bundle.timeline_year_reviews?.[yr] || bundle.timeline_year_reviews?.['2025'] || Object.values(bundle.timeline_year_reviews || {})[0]) as T;
   }
+  if (pathname === '/api/analytics/timeline/gap-explain') {
+    const year = Number(params.get('year') || '2020');
+    const yrStr = String(year);
+    const series = (bundle.analytics_timeline_year?.series || []) as Array<{ year_from: number; total: number }>;
+    const countMap = new Map<number, number>(series.map((s) => [s.year_from, s.total]));
+    const sortedCounts = [...countMap.values()].sort((a, b) => a - b);
+    const median = sortedCounts.length ? sortedCounts[Math.floor(sortedCounts.length / 2)] : 0;
+    const allItems = (itemsData.items_summary || []) as Array<any>;
+    const yearCount = countMap.get(year) ?? 0;
+
+    // Platform boundaries from demo items
+    const platMap = new Map<string, { total: number; minY: number | null; maxY: number | null; yrCount: number }>();
+    for (const it of allItems) {
+      const p = String(it.source_platform || 'local_file');
+      const d = String(it.primary_date || '');
+      const y = d.length >= 4 && /^\d{4}/.test(d) ? Number(d.slice(0, 4)) : null;
+      const cur = platMap.get(p) || { total: 0, minY: null, maxY: null, yrCount: 0 };
+      cur.total += 1;
+      if (y !== null) {
+        cur.minY = cur.minY === null ? y : Math.min(cur.minY, y);
+        cur.maxY = cur.maxY === null ? y : Math.max(cur.maxY, y);
+        if (y === year) cur.yrCount += 1;
+      }
+      platMap.set(p, cur);
+    }
+    const platforms_summary = [...platMap.entries()]
+      .filter(([, v]) => v.minY !== null && v.maxY !== null)
+      .map(([plat, v]) => {
+        const status =
+          v.minY! > year ? 'starts_after' : v.maxY! < year ? 'ended_before' : v.yrCount === 0 ? 'mid_span_gap' : 'active';
+        return {
+          source_platform: plat,
+          total_items: v.total,
+          min_year: v.minY,
+          max_year: v.maxY,
+          year_items: v.yrCount,
+          status,
+        };
+      });
+
+    const midGaps = platforms_summary.filter((p) => p.status === 'mid_span_gap');
+    const startsAfter = platforms_summary.filter((p) => p.status === 'starts_after');
+    const reasons: Array<any> = [];
+    if (midGaps.length > 0) {
+      reasons.push({
+        code: 'platform_mid_span_gap',
+        severity: 'lead',
+        title: `${midGaps.length} platform(s) span across ${year} with 0 items in ${year}`,
+        detail: `Platforms with records before and after ${year} have a gap in ${yrStr}. Check for a partial export or missing backup folder.`,
+        action_kind: 'open_sources',
+      });
+    }
+    if (startsAfter.length > 0) {
+      reasons.push({
+        code: 'platform_starts_after',
+        severity: 'info',
+        title: `${startsAfter.length} imported platform(s) begin after ${year}`,
+        detail: `Earlier exports from those platforms are not indexed in this sample archive.`,
+        action_kind: 'open_sources',
+      });
+    }
+    if (reasons.length === 0) {
+      reasons.push({
+        code: 'genuinely_quiet',
+        severity: 'info',
+        title: `No missing-source or extraction anomalies detected for ${year}`,
+        detail: `${year} has ${yearCount.toLocaleString()} items vs. the archive median of ${median.toLocaleString()}/yr.`,
+        action_kind: 'open_sources',
+      });
+    }
+
+    return {
+      year,
+      filtered_count: yearCount,
+      unfiltered_count: yearCount,
+      active_filter_hiding_count: 0,
+      archive_median_per_year: median,
+      archive_min_year: series[0]?.year_from ?? null,
+      archive_max_year: series[series.length - 1]?.year_from ?? null,
+      prev_year: { year: year - 1, count: countMap.get(year - 1) ?? 0 },
+      next_year: { year: year + 1, count: countMap.get(year + 1) ?? 0 },
+      sources_summary: [],
+      platforms_summary: platforms_summary.slice(0, 15),
+      offline_or_missing: { total_items: 0, year_items: 0, disabled_sources: 0, unscanned_sources: 0 },
+      extraction_issues: {
+        failed_in_year: 0,
+        partial_or_unsupported_in_year: 0,
+        total_failed_archive: 0,
+        total_undated_archive: 0,
+        undated_or_failed_mentioning_year: 0,
+      },
+      reasons,
+    } as T;
+  }
   if (pathname === '/api/analytics/map/facets') return bundle.analytics_map_facets as T;
   if (pathname === '/api/analytics/map') return bundle.analytics_map as T;
   if (pathname === '/api/analytics/map/detail') return filterMapDetail(bundle.analytics_map_detail, params) as T;

@@ -3049,6 +3049,9 @@ export function ReaderPage() {
                       onSelectYear={(yr) => {
                         selectYearFilter(String(yr));
                       }}
+                      onOpenItem={(itemId) => {
+                        openFullReader(itemId, { personId: selectedPersonId, personName: selectedPersonDisplay });
+                      }}
                     />
                   )}
 

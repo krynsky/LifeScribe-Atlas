@@ -1154,6 +1154,467 @@ class AnalyticsRepository:
             "milestones": milestones[:40],
         }
 
+    def timeline_gap_explain(
+        self,
+        *,
+        year: int,
+        domain: str | None = None,
+        content_type: str | None = None,
+        source_platform: str | None = None,
+        country: str | None = None,
+        tag: str | None = None,
+        person_id: str | None = None,
+        concept_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Explain why a given year is quiet or empty by checking active filters, source/platform date boundaries, offline sources, and extraction/undated issues."""
+        where_sql, params = _build_global_where(
+            domain=domain,
+            content_type=content_type,
+            source_platform=source_platform,
+            country=country,
+            tag=tag,
+            person_id=person_id,
+            concept_id=concept_id,
+        )
+        yr_str = str(year)
+        prev_str = str(year - 1)
+        next_str = str(year + 1)
+
+        with self.db.read() as conn:
+            # 1. Filtered vs unfiltered counts for target year & neighbors
+            filtered_count = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*) FROM items i
+                    WHERE {where_sql}
+                      AND i.primary_date IS NOT NULL
+                      AND substr(i.primary_date, 1, 4) = ?
+                    """,
+                    [*params, yr_str],
+                ).fetchone()[0]
+            )
+
+            unfiltered_count = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM items
+                    WHERE primary_date IS NOT NULL
+                      AND substr(primary_date, 1, 4) = ?
+                    """,
+                    (yr_str,),
+                ).fetchone()[0]
+            )
+
+            prev_count = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*) FROM items i
+                    WHERE {where_sql}
+                      AND i.primary_date IS NOT NULL
+                      AND substr(i.primary_date, 1, 4) = ?
+                    """,
+                    [*params, prev_str],
+                ).fetchone()[0]
+            )
+            next_count = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*) FROM items i
+                    WHERE {where_sql}
+                      AND i.primary_date IS NOT NULL
+                      AND substr(i.primary_date, 1, 4) = ?
+                    """,
+                    [*params, next_str],
+                ).fetchone()[0]
+            )
+
+            # Archive-wide yearly distribution for median & span
+            yr_rows = conn.execute(
+                """
+                SELECT CAST(substr(primary_date, 1, 4) AS INTEGER) AS yr, COUNT(*) AS cnt
+                FROM items
+                WHERE primary_date IS NOT NULL
+                  AND length(primary_date) >= 4
+                  AND substr(primary_date, 1, 4) GLOB '[0-9][0-9][0-9][0-9]'
+                GROUP BY yr
+                HAVING yr BETWEEN 1800 AND 2100
+                ORDER BY yr ASC
+                """
+            ).fetchall()
+            yr_counts = sorted(int(r["cnt"]) for r in yr_rows)
+            archive_median = yr_counts[len(yr_counts) // 2] if yr_counts else 0
+            archive_min_year = int(yr_rows[0]["yr"]) if yr_rows else None
+            archive_max_year = int(yr_rows[-1]["yr"]) if yr_rows else None
+
+            # 2. Source-level date boundaries & status
+            source_rows = conn.execute(
+                """
+                SELECT
+                    s.id,
+                    s.name,
+                    s.root_path,
+                    s.enabled,
+                    s.last_scanned_at,
+                    COUNT(i.id) AS total_items,
+                    MIN(CASE
+                        WHEN i.primary_date IS NOT NULL AND length(i.primary_date) >= 4
+                             AND substr(i.primary_date, 1, 4) GLOB '[0-9][0-9][0-9][0-9]'
+                             AND CAST(substr(i.primary_date, 1, 4) AS INTEGER) BETWEEN 1800 AND 2100
+                        THEN CAST(substr(i.primary_date, 1, 4) AS INTEGER)
+                    END) AS min_year,
+                    MAX(CASE
+                        WHEN i.primary_date IS NOT NULL AND length(i.primary_date) >= 4
+                             AND substr(i.primary_date, 1, 4) GLOB '[0-9][0-9][0-9][0-9]'
+                             AND CAST(substr(i.primary_date, 1, 4) AS INTEGER) BETWEEN 1800 AND 2100
+                        THEN CAST(substr(i.primary_date, 1, 4) AS INTEGER)
+                    END) AS max_year,
+                    SUM(CASE WHEN i.primary_date IS NOT NULL AND substr(i.primary_date, 1, 4) = ? THEN 1 ELSE 0 END) AS year_items
+                FROM sources s
+                LEFT JOIN items i ON i.source_id = s.id
+                GROUP BY s.id
+                ORDER BY s.enabled DESC, total_items DESC, s.name ASC
+                """,
+                (yr_str,),
+            ).fetchall()
+
+            sources_summary: list[dict[str, Any]] = []
+            disabled_sources = 0
+            unscanned_sources = 0
+            for sr in source_rows:
+                enabled = bool(sr["enabled"])
+                last_scanned = sr["last_scanned_at"]
+                total_i = int(sr["total_items"] or 0)
+                min_y = int(sr["min_year"]) if sr["min_year"] is not None else None
+                max_y = int(sr["max_year"]) if sr["max_year"] is not None else None
+                yr_i = int(sr["year_items"] or 0)
+                if not enabled:
+                    disabled_sources += 1
+                    st = "disabled"
+                elif not last_scanned:
+                    unscanned_sources += 1
+                    st = "unscanned"
+                elif total_i == 0 or min_y is None or max_y is None:
+                    st = "empty"
+                elif min_y > year:
+                    st = "starts_after"
+                elif max_y < year:
+                    st = "ended_before"
+                elif yr_i == 0:
+                    st = "mid_span_gap"
+                else:
+                    st = "active"
+                sources_summary.append(
+                    {
+                        "source_id": sr["id"],
+                        "name": sr["name"],
+                        "root_path": sr["root_path"],
+                        "enabled": enabled,
+                        "last_scanned_at": last_scanned,
+                        "total_items": total_i,
+                        "min_year": min_y,
+                        "max_year": max_y,
+                        "year_items": yr_i,
+                        "status": st,
+                    }
+                )
+
+            # 3. Platform-level date boundaries (critical when many exports live under 1 root source)
+            plat_rows = conn.execute(
+                """
+                SELECT
+                    COALESCE(source_platform, 'local_file') AS source_platform,
+                    COUNT(*) AS total_items,
+                    MIN(CASE
+                        WHEN primary_date IS NOT NULL AND length(primary_date) >= 4
+                             AND substr(primary_date, 1, 4) GLOB '[0-9][0-9][0-9][0-9]'
+                             AND CAST(substr(primary_date, 1, 4) AS INTEGER) BETWEEN 1800 AND 2100
+                        THEN CAST(substr(primary_date, 1, 4) AS INTEGER)
+                    END) AS min_year,
+                    MAX(CASE
+                        WHEN primary_date IS NOT NULL AND length(primary_date) >= 4
+                             AND substr(primary_date, 1, 4) GLOB '[0-9][0-9][0-9][0-9]'
+                             AND CAST(substr(primary_date, 1, 4) AS INTEGER) BETWEEN 1800 AND 2100
+                        THEN CAST(substr(primary_date, 1, 4) AS INTEGER)
+                    END) AS max_year,
+                    SUM(CASE WHEN primary_date IS NOT NULL AND substr(primary_date, 1, 4) = ? THEN 1 ELSE 0 END) AS year_items
+                FROM items
+                GROUP BY COALESCE(source_platform, 'local_file')
+                HAVING total_items > 0
+                """,
+                (yr_str,),
+            ).fetchall()
+
+            platforms_summary: list[dict[str, Any]] = []
+            for pr in plat_rows:
+                min_y = int(pr["min_year"]) if pr["min_year"] is not None else None
+                max_y = int(pr["max_year"]) if pr["max_year"] is not None else None
+                yr_i = int(pr["year_items"] or 0)
+                if min_y is None or max_y is None:
+                    continue
+                if min_y > year:
+                    st = "starts_after"
+                elif max_y < year:
+                    st = "ended_before"
+                elif yr_i == 0:
+                    st = "mid_span_gap"
+                else:
+                    st = "active"
+                platforms_summary.append(
+                    {
+                        "source_platform": pr["source_platform"],
+                        "total_items": int(pr["total_items"]),
+                        "min_year": min_y,
+                        "max_year": max_y,
+                        "year_items": yr_i,
+                        "status": st,
+                    }
+                )
+            _plat_rank = {"mid_span_gap": 0, "starts_after": 1, "ended_before": 2, "active": 3}
+            platforms_summary.sort(key=lambda x: (_plat_rank.get(x["status"], 9), -x["total_items"]))
+
+            # 4. Offline / missing items
+            offline_total = int(
+                conn.execute("SELECT COUNT(*) FROM items WHERE availability IN ('missing', 'offline')").fetchone()[0]
+            )
+            offline_in_year = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM items
+                    WHERE availability IN ('missing', 'offline')
+                      AND primary_date IS NOT NULL AND substr(primary_date, 1, 4) = ?
+                    """,
+                    (yr_str,),
+                ).fetchone()[0]
+            )
+
+            # 5. Extraction failures & undated leads mentioning this year
+            failed_in_year = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM items
+                    WHERE extraction_status = 'failed'
+                      AND primary_date IS NOT NULL AND substr(primary_date, 1, 4) = ?
+                    """,
+                    (yr_str,),
+                ).fetchone()[0]
+            )
+            partial_in_year = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM items
+                    WHERE extraction_status IN ('partial', 'unsupported', 'metadata_only')
+                      AND primary_date IS NOT NULL AND substr(primary_date, 1, 4) = ?
+                    """,
+                    (yr_str,),
+                ).fetchone()[0]
+            )
+            total_failed = int(
+                conn.execute("SELECT COUNT(*) FROM items WHERE extraction_status = 'failed'").fetchone()[0]
+            )
+            total_undated = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM items WHERE primary_date IS NULL OR length(primary_date) < 4"
+                ).fetchone()[0]
+            )
+            undated_or_failed_mentioning_year = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM items
+                    WHERE (primary_date IS NULL OR length(primary_date) < 4 OR extraction_status IN ('failed', 'unsupported'))
+                      AND (canonical_path LIKE ? OR title LIKE ?)
+                    """,
+                    (f"%{yr_str}%", f"%{yr_str}%"),
+                ).fetchone()[0]
+            )
+
+        # 6. Synthesize prioritized, actionable reasons
+        _plat_pretty_map = {
+            "sms": "SMS",
+            "icq": "ICQ",
+            "aim": "AIM",
+            "irc": "IRC",
+            "twitter": "Twitter / X",
+            "google_timeline": "Google Timeline",
+            "google_voice": "Google Voice",
+            "google_contacts": "Google Contacts",
+            "local_file": "Local Files",
+            "outlook": "Outlook",
+            "linkedin": "LinkedIn",
+            "facebook": "Facebook",
+            "instagram": "Instagram",
+            "wordpress": "WordPress",
+            "whatsapp": "WhatsApp",
+            "oura": "Oura",
+            "fitbit": "Fitbit",
+            "garmin": "Garmin",
+            "strava": "Strava",
+            "quicken": "Quicken",
+            "mint": "Mint",
+            "schwab": "Schwab",
+            "ssa": "Social Security (SSA)",
+        }
+
+        def _pretty_plat(slug: str) -> str:
+            key = (slug or "").strip().lower()
+            if key in _plat_pretty_map:
+                return _plat_pretty_map[key]
+            return key.replace("_", " ").replace("-", " ").title() or "Unknown"
+
+        reasons: list[dict[str, Any]] = []
+        active_filter_hiding = max(0, unfiltered_count - filtered_count)
+        if active_filter_hiding > 0:
+            reasons.append(
+                {
+                    "code": "active_filters",
+                    "severity": "warning",
+                    "title": f"Active filters hide {active_filter_hiding:,} items from {year}",
+                    "detail": (
+                        f"Your archive actually has {unfiltered_count:,} dated items in {year}, "
+                        f"but the current filter scope narrows this view to {filtered_count:,}."
+                    ),
+                    "action_kind": "clear_filters",
+                }
+            )
+
+        mid_span_plats = [p for p in platforms_summary if p["status"] == "mid_span_gap"]
+        if mid_span_plats:
+            names = ", ".join(_pretty_plat(p["source_platform"]) for p in mid_span_plats[:4])
+            extra = f" (+{len(mid_span_plats) - 4} more)" if len(mid_span_plats) > 4 else ""
+            reasons.append(
+                {
+                    "code": "platform_mid_span_gap",
+                    "severity": "lead",
+                    "title": f"{len(mid_span_plats)} platform(s) span across {year} with 0 items in {year}",
+                    "detail": (
+                        f"Platforms with data both before and after {year} but nothing in {year}: "
+                        f"{names}{extra}. Check for a missing backup folder or partial export."
+                    ),
+                    "action_kind": "open_sources",
+                }
+            )
+
+        starts_after_plats = [p for p in platforms_summary if p["status"] == "starts_after"]
+        if starts_after_plats:
+            earliest_after = min(starts_after_plats, key=lambda p: p["min_year"] or 9999)
+            reasons.append(
+                {
+                    "code": "platform_starts_after",
+                    "severity": "info",
+                    "title": f"{len(starts_after_plats)} imported platform(s) begin after {year}",
+                    "detail": (
+                        f"For example, {_pretty_plat(earliest_after['source_platform'])} starts in {earliest_after['min_year']} "
+                        f"({earliest_after['total_items']:,} items). Earlier exports from those platforms are not indexed."
+                    ),
+                    "action_kind": "open_sources",
+                }
+            )
+
+        ended_before_plats = [p for p in platforms_summary if p["status"] == "ended_before"]
+        if ended_before_plats:
+            latest_before = max(ended_before_plats, key=lambda p: p["max_year"] or 0)
+            reasons.append(
+                {
+                    "code": "platform_ended_before",
+                    "severity": "info",
+                    "title": f"{len(ended_before_plats)} imported platform(s) ended before {year}",
+                    "detail": (
+                        f"For example, {_pretty_plat(latest_before['source_platform'])} ends in {latest_before['max_year']} "
+                        f"({latest_before['total_items']:,} items)."
+                    ),
+                    "action_kind": None,
+                }
+            )
+
+        if undated_or_failed_mentioning_year > 0:
+            reasons.append(
+                {
+                    "code": "undated_or_failed_path_match",
+                    "severity": "lead",
+                    "title": f"{undated_or_failed_mentioning_year:,} undated or failed item(s) mention '{year}' in their path or title",
+                    "detail": (
+                        "These files lack a parsed event date or failed extraction, so they do not appear on the yearly chart."
+                    ),
+                    "action_kind": "search_year_text",
+                }
+            )
+
+        if disabled_sources > 0 or unscanned_sources > 0 or offline_total > 0:
+            parts = []
+            if disabled_sources:
+                parts.append(f"{disabled_sources} disabled source(s)")
+            if unscanned_sources:
+                parts.append(f"{unscanned_sources} never-scanned source(s)")
+            if offline_total:
+                parts.append(f"{offline_total:,} offline/missing item(s)")
+            reasons.append(
+                {
+                    "code": "offline_or_unscanned",
+                    "severity": "warning",
+                    "title": "Offline, disabled, or unscanned sources detected",
+                    "detail": f"Found {', '.join(parts)}. Reconnecting drives or running a scan may fill gaps in {year}.",
+                    "action_kind": "open_sources",
+                }
+            )
+
+        if failed_in_year > 0 or total_failed > 0:
+            reasons.append(
+                {
+                    "code": "extraction_failures",
+                    "severity": "warning",
+                    "title": (
+                        f"{failed_in_year:,} extraction failure(s) in {year}"
+                        if failed_in_year > 0
+                        else f"{total_failed:,} failed extraction(s) across the archive"
+                    ),
+                    "detail": (
+                        f"There are also {total_undated:,} undated items archive-wide that cannot be placed on a year bar."
+                    ),
+                    "action_kind": "open_sources",
+                }
+            )
+
+        if not reasons:
+            reasons.append(
+                {
+                    "code": "genuinely_quiet",
+                    "severity": "info",
+                    "title": f"No missing-source or extraction anomalies detected for {year}",
+                    "detail": (
+                        f"All configured sources are enabled and scanned. {year} appears genuinely quieter "
+                        f"({filtered_count:,} items vs. archive median of {archive_median:,}/yr), or its records live outside your currently linked folders."
+                    ),
+                    "action_kind": "open_sources",
+                }
+            )
+
+        return {
+            "year": year,
+            "filtered_count": filtered_count,
+            "unfiltered_count": unfiltered_count,
+            "active_filter_hiding_count": active_filter_hiding,
+            "archive_median_per_year": archive_median,
+            "archive_min_year": archive_min_year,
+            "archive_max_year": archive_max_year,
+            "prev_year": {"year": year - 1, "count": prev_count},
+            "next_year": {"year": year + 1, "count": next_count},
+            "sources_summary": sources_summary,
+            "platforms_summary": platforms_summary[:18],
+            "offline_or_missing": {
+                "total_items": offline_total,
+                "year_items": offline_in_year,
+                "disabled_sources": disabled_sources,
+                "unscanned_sources": unscanned_sources,
+            },
+            "extraction_issues": {
+                "failed_in_year": failed_in_year,
+                "partial_or_unsupported_in_year": partial_in_year,
+                "total_failed_archive": total_failed,
+                "total_undated_archive": total_undated,
+                "undated_or_failed_mentioning_year": undated_or_failed_mentioning_year,
+            },
+            "reasons": reasons,
+        }
+
     def timeline_year_review(
         self,
         *,

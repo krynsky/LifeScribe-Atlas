@@ -9,6 +9,7 @@ import {
   Footprints,
   Heart,
   HeartPulse,
+  HelpCircle,
   Landmark,
   MapPin,
   Moon,
@@ -44,6 +45,7 @@ interface Props {
   onInspectItem: (itemId: string) => void;
   onJumpToMonth: (year: number, month: number) => void;
   onOpenTagDrawer: (conceptId: string, label: string) => void;
+  onExplainGap?: (year: number) => void;
 }
 
 function formatCompact(n: number): string {
@@ -68,6 +70,7 @@ export function TimelineYearReviewPanel({
   onInspectItem,
   onJumpToMonth,
   onOpenTagDrawer,
+  onExplainGap,
 }: Props) {
   const navigate = useNavigate();
   const ageInYear = computeAgeAtDate(`${year}-12-31`, birthDate);
@@ -101,6 +104,17 @@ export function TimelineYearReviewPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+          {onExplainGap && (
+            <button
+              type="button"
+              onClick={() => onExplainGap(year)}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-amber-900 hover:bg-amber-100"
+              title="Inspect source boundaries, offline folders, and extraction failures for this year"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              Explain Gap
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onInspectYear(year)}

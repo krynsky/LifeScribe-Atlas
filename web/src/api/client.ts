@@ -1987,6 +1987,35 @@ export interface PeopleDirectoryResponse {
   ignored_count: number;
 }
 
+export interface PersonFormatArcExchange {
+  item_id: string;
+  title: string;
+  date: string;
+  source_platform: string;
+  content_type: string;
+}
+
+export interface PersonFormatArcLane {
+  lane_key: string;
+  kind: 'platform' | 'content_type';
+  source_platform: string;
+  content_type: string;
+  item_count: number;
+  first_date: string | null;
+  last_date: string | null;
+  first_year: number | null;
+  last_year: number | null;
+}
+
+export interface PersonFormatArc {
+  earliest_exchange: PersonFormatArcExchange | null;
+  latest_exchange: PersonFormatArcExchange | null;
+  min_year: number | null;
+  max_year: number | null;
+  total_lanes: number;
+  lanes: PersonFormatArcLane[];
+}
+
 export interface CanonicalPersonDetail extends CanonicalPersonSummary {
   content_types: Array<{ content_type: string; count: number }>;
   recent_items: Array<{
@@ -2000,6 +2029,61 @@ export interface CanonicalPersonDetail extends CanonicalPersonSummary {
     role: string;
     source: string;
   }>;
+  format_arc?: PersonFormatArc;
+}
+
+export interface TimelineGapExplainReason {
+  code: string;
+  severity: 'info' | 'lead' | 'warning';
+  title: string;
+  detail: string;
+  action_kind: 'clear_filters' | 'open_sources' | 'search_year_text' | null;
+}
+
+export interface TimelineGapExplainResponse {
+  year: number;
+  filtered_count: number;
+  unfiltered_count: number;
+  active_filter_hiding_count: number;
+  archive_median_per_year: number;
+  archive_min_year: number | null;
+  archive_max_year: number | null;
+  prev_year: { year: number; count: number };
+  next_year: { year: number; count: number };
+  sources_summary: Array<{
+    source_id: string;
+    name: string;
+    root_path: string;
+    enabled: boolean;
+    last_scanned_at: string | null;
+    total_items: number;
+    min_year: number | null;
+    max_year: number | null;
+    year_items: number;
+    status: 'disabled' | 'unscanned' | 'empty' | 'starts_after' | 'ended_before' | 'mid_span_gap' | 'active';
+  }>;
+  platforms_summary: Array<{
+    source_platform: string;
+    total_items: number;
+    min_year: number | null;
+    max_year: number | null;
+    year_items: number;
+    status: 'starts_after' | 'ended_before' | 'mid_span_gap' | 'active';
+  }>;
+  offline_or_missing: {
+    total_items: number;
+    year_items: number;
+    disabled_sources: number;
+    unscanned_sources: number;
+  };
+  extraction_issues: {
+    failed_in_year: number;
+    partial_or_unsupported_in_year: number;
+    total_failed_archive: number;
+    total_undated_archive: number;
+    undated_or_failed_mentioning_year: number;
+  };
+  reasons: TimelineGapExplainReason[];
 }
 
 export interface PersonDuplicateSuggestion {
@@ -3426,6 +3510,8 @@ export const api = {
     apiFetch<AnalyticsTimelineActivityResponse>(`/api/analytics/timeline/activity${buildQueryString(params)}`),
   getAnalyticsTimelineYearReview: (params: AnalyticsFilterParams & { year: number }) =>
     apiFetch<AnalyticsTimelineYearReviewResponse>(`/api/analytics/timeline/year-review${buildQueryString(params)}`),
+  getAnalyticsTimelineGapExplain: (params: AnalyticsFilterParams & { year: number }) =>
+    apiFetch<TimelineGapExplainResponse>(`/api/analytics/timeline/gap-explain${buildQueryString(params)}`),
   getAnalyticsTimelineOnThisDay: (
     params?: AnalyticsFilterParams & { month_day?: string; limit_per_year?: number },
   ) =>
