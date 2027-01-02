@@ -802,6 +802,102 @@ export interface MapTrip {
   sample_photos: string[];
 }
 
+export interface MapTripDossierBooking {
+  id: string;
+  title: string;
+  primary_date: string | null;
+  content_type: string;
+  source_platform: string;
+  domain: string;
+  match_reason: string;
+  is_pre_trip: boolean;
+}
+
+export interface MapTripDossierTransaction {
+  id: number;
+  item_id: string;
+  tx_date: string;
+  account_name: string;
+  payee: string;
+  category: string;
+  amount: number;
+  is_pre_trip: boolean;
+}
+
+export interface MapTripDossierVisit {
+  item_id: string;
+  visited_at: string | null;
+  visited_end_at: string | null;
+  place_label: string;
+  city: string;
+  region: string;
+  country: string;
+  location_kind: string;
+  activity_type: string;
+  distance_meters: number | null;
+  source: string;
+}
+
+export interface MapTripDossierMedia {
+  id: string;
+  title: string;
+  primary_date: string | null;
+  content_type: string;
+  source_platform: string;
+}
+
+export interface MapTripDossierRelatedItem {
+  id: string;
+  title: string;
+  primary_date: string | null;
+  content_type: string;
+  source_platform: string;
+  domain: string;
+  word_count: number;
+}
+
+export interface MapTripDossierCompanion {
+  person_id: string;
+  display_name: string;
+  relationship: string;
+  item_count: number;
+}
+
+export interface MapTripDossierResponse {
+  trip: {
+    title: string;
+    date_from: string;
+    date_to: string;
+    days_count: number;
+    places: string[];
+  };
+  summary: {
+    planned_bookings_count: number;
+    planned_transactions_count: number;
+    planned_total_spent: number;
+    recorded_visits_count: number;
+    recorded_tracks_count: number;
+    recorded_media_count: number;
+    related_items_count: number;
+    companions_count: number;
+  };
+  planned: {
+    bookings: MapTripDossierBooking[];
+    transactions: MapTripDossierTransaction[];
+    total_spent: number;
+  };
+  recorded: {
+    visits: MapTripDossierVisit[];
+    tracks: MapTripDossierMedia[];
+    media: MapTripDossierMedia[];
+    total_media: number;
+  };
+  related: {
+    items: MapTripDossierRelatedItem[];
+    companions: MapTripDossierCompanion[];
+  };
+}
+
 export interface AnalyticsMapTripsResponse {
   home_base: {
     city: string | null;
@@ -3527,6 +3623,13 @@ export const api = {
   ) => apiFetch<AnalyticsMapDetailResponse>(`/api/analytics/map/detail${buildQueryString(params)}`),
   getAnalyticsMapTrips: (params?: { year?: number; category?: string; min_distance_km?: number }) =>
     apiFetch<AnalyticsMapTripsResponse>(`/api/analytics/map/trips${buildQueryString(params)}`),
+  getAnalyticsMapTripDossier: (params: {
+    date_from: string;
+    date_to: string;
+    title?: string;
+    places?: string;
+  }) =>
+    apiFetch<MapTripDossierResponse>(`/api/analytics/map/trip-dossier${buildQueryString(params)}`),
   getWorldGeoJson: () => apiFetch<GeoJSON.FeatureCollection>('/api/analytics/world-geojson'),
   getAnalyticsDomains: (filters?: AnalyticsFilterParams & { metric?: DomainMetric }) =>
     apiFetch<AnalyticsDomainsResponse>(`/api/analytics/domains${buildQueryString(filters)}`),

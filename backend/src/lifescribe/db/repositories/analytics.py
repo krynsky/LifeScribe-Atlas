@@ -3514,6 +3514,381 @@ class AnalyticsRepository:
             "available_years": sorted(years_set, reverse=True),
         }
 
+    def map_trip_dossier(
+        self,
+        *,
+        date_from: str,
+        date_to: str,
+        title: str | None = None,
+        places: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Gather a cross-domain 'Trip with a Paper Trail' dossier separating Planned, Recorded, and Related evidence."""
+        d_from = date_from[:10]
+        d_to = date_to[:10]
+        if d_from > d_to:
+            d_from, d_to = d_to, d_from
+
+        try:
+            dt_from = datetime.strptime(d_from, "%Y-%m-%d").date()
+            dt_to = datetime.strptime(d_to, "%Y-%m-%d").date()
+            days_count = max(1, (dt_to - dt_from).days + 1)
+            pre_booking_from = (dt_from - timedelta(days=90)).isoformat()
+            pre_tx_from = (dt_from - timedelta(days=60)).isoformat()
+        except ValueError:
+            days_count = 1
+            pre_booking_from = d_from
+            pre_tx_from = d_from
+
+        place_tokens = [
+            p.strip().lower()
+            for p in (places or [])
+            if p and len(p.strip()) >= 3
+        ]
+        # Also include meaningful words from trip title if places list is sparse
+        if title and not place_tokens:
+            for tok in re.findall(r"[A-Za-z]{4,}", title):
+                low = tok.lower()
+                if low not in ("trip", "domestic", "international", "vacation", "visit"):
+                    place_tokens.append(low)
+
+        booking_re = re.compile(
+            r"\b(flight|airline|boarding|hotel|airbnb|vrbo|resort|itinerary|reservation|"
+            r"car rental|rental car|amtrak|ferry|cruise|confirmation|e-?ticket|receipt|"
+            r"booking|expedia|kayak|marriott|hilton|hyatt|delta|united|southwest)\b",
+            re.IGNORECASE,
+        )
+
+        def _mentions_destination(text: str) -> bool:
+            if not place_tokens or not text:
+                return False
+            low = text.lower()
+            return any(tok in low for tok in place_tokens)
+
+        with self.db.read() as conn:
+            # 1. All items during the trip window [d_from, d_to]
+            trip_items = conn.execute(
+                """
+                SELECT
+                    id, title, domain, content_type, source_platform,
+                    primary_date, metadata_json, word_count
+                FROM items
+                WHERE primary_date IS NOT NULL
+                  AND substr(primary_date, 1, 10) BETWEEN ? AND ?
+                ORDER BY primary_date ASC, title ASC
+                LIMIT 1500
+                """,
+                (d_from, d_to),
+            ).fetchall()
+
+            # 2. Pre-trip booking candidates [pre_booking_from, d_from)
+            pre_items = conn.execute(
+                """
+                SELECT
+                    id, title, domain, content_type, source_platform,
+                    primary_date, metadata_json, word_count
+                FROM items
+                WHERE primary_date IS NOT NULL
+                  AND substr(primary_date, 1, 10) >= ?
+                  AND substr(primary_date, 1, 10) < ?
+                  AND (
+                      source_platform = 'ics_calendar'
+                      OR content_type IN ('email', 'document', 'note', 'financial_record')
+                  )
+                ORDER BY primary_date ASC
+                LIMIT 1200
+                """,
+                (pre_booking_from, d_from),
+            ).fetchall()
+
+            planned_bookings: list[dict[str, Any]] = []
+            planned_item_ids: set[str] = set()
+            recorded_media: list[dict[str, Any]] = []
+            recorded_tracks: list[dict[str, Any]] = []
+            recorded_track_ids: set[str] = set()
+            related_items: list[dict[str, Any]] = []
+
+            def _is_planned_booking(row: Any, *, is_pre_trip: bool) -> tuple[bool, str]:
+                t_str = row["title"] or ""
+                plat = (row["source_platform"] or "").lower()
+                ctype = (row["content_type"] or "").lower()
+                meta_raw = row["metadata_json"] or "{}"
+                is_ics_travel = '"is_travel_booking": true' in meta_raw.lower() or '"is_travel_booking":true' in meta_raw.lower()
+
+                if plat == "ics_calendar":
+                    if not is_pre_trip:
+                        return True, "Calendar itinerary" if is_ics_travel else "Calendar event"
+                    if is_ics_travel and _mentions_destination(f"{t_str} {meta_raw}"):
+                        return True, "Pre-trip calendar itinerary"
+                    return False, ""
+
+                has_booking_kw = bool(booking_re.search(t_str))
+                if not is_pre_trip:
+                    if has_booking_kw and ctype in ("email", "document", "note", "financial_record"):
+                        return True, "Booking / receipt"
+                    return False, ""
+                # Pre-trip non-ICS items require BOTH booking keyword AND destination mention
+                if has_booking_kw and _mentions_destination(t_str):
+                    return True, "Pre-trip booking"
+                return False, ""
+
+            for r in pre_items:
+                ok, reason = _is_planned_booking(r, is_pre_trip=True)
+                if ok and r["id"] not in planned_item_ids:
+                    planned_item_ids.add(r["id"])
+                    planned_bookings.append(
+                        {
+                            "id": r["id"],
+                            "title": r["title"],
+                            "primary_date": r["primary_date"],
+                            "content_type": r["content_type"],
+                            "source_platform": r["source_platform"],
+                            "domain": r["domain"],
+                            "match_reason": reason,
+                            "is_pre_trip": True,
+                        }
+                    )
+
+            for r in trip_items:
+                iid = r["id"]
+                ctype = (r["content_type"] or "").lower()
+                plat = (r["source_platform"] or "").lower()
+
+                ok, reason = _is_planned_booking(r, is_pre_trip=False)
+                if ok:
+                    if iid not in planned_item_ids:
+                        planned_item_ids.add(iid)
+                        planned_bookings.append(
+                            {
+                                "id": iid,
+                                "title": r["title"],
+                                "primary_date": r["primary_date"],
+                                "content_type": r["content_type"],
+                                "source_platform": r["source_platform"],
+                                "domain": r["domain"],
+                                "match_reason": reason,
+                                "is_pre_trip": False,
+                            }
+                        )
+                    continue
+
+                if ctype in ("photo", "video"):
+                    recorded_media.append(
+                        {
+                            "id": iid,
+                            "title": r["title"],
+                            "primary_date": r["primary_date"],
+                            "content_type": r["content_type"],
+                            "source_platform": r["source_platform"],
+                        }
+                    )
+                elif ctype == "location_history" or plat in ("gpx", "google_timeline"):
+                    if iid not in recorded_track_ids:
+                        recorded_track_ids.add(iid)
+                        recorded_tracks.append(
+                            {
+                                "id": iid,
+                                "title": r["title"],
+                                "primary_date": r["primary_date"],
+                                "content_type": r["content_type"],
+                                "source_platform": r["source_platform"],
+                            }
+                        )
+                elif ctype != "financial_record":
+                    related_items.append(
+                        {
+                            "id": iid,
+                            "title": r["title"],
+                            "primary_date": r["primary_date"],
+                            "content_type": r["content_type"],
+                            "source_platform": r["source_platform"],
+                            "domain": r["domain"],
+                            "word_count": int(r["word_count"] or 0),
+                        }
+                    )
+
+            # 3. Recorded places, visits, flights & GPX/KML activities from item_locations
+            loc_rows = conn.execute(
+                """
+                SELECT
+                    l.id,
+                    l.item_id,
+                    l.latitude,
+                    l.longitude,
+                    l.country,
+                    l.region,
+                    l.city,
+                    l.place_label,
+                    COALESCE(l.visited_at, i.primary_date) AS eff_date,
+                    l.visited_end_at,
+                    l.location_kind,
+                    l.activity_type,
+                    l.distance_meters,
+                    l.source,
+                    i.title AS item_title,
+                    i.content_type AS item_content_type,
+                    i.source_platform AS item_platform
+                FROM item_locations l
+                JOIN items i ON i.id = l.item_id
+                WHERE COALESCE(l.visited_at, i.primary_date) IS NOT NULL
+                  AND substr(COALESCE(l.visited_at, i.primary_date), 1, 10) BETWEEN ? AND ?
+                ORDER BY eff_date ASC
+                LIMIT 600
+                """,
+                (d_from, d_to),
+            ).fetchall()
+
+            recorded_visits: list[dict[str, Any]] = []
+            seen_visit_keys: set[tuple[str, str, str]] = set()
+            for lr in loc_rows:
+                day = (lr["eff_date"] or "")[:10]
+                label = (lr["place_label"] or lr["city"] or lr["country"] or "").strip()
+                kind = (lr["location_kind"] or "visit").strip()
+                # Also surface parent track files whose primary_date was outside the trip window
+                if (lr["item_content_type"] == "location_history" or lr["source"] in ("gpx", "kml", "google_timeline")) and lr["item_id"] not in recorded_track_ids:
+                    recorded_track_ids.add(lr["item_id"])
+                    recorded_tracks.append(
+                        {
+                            "id": lr["item_id"],
+                            "title": lr["item_title"],
+                            "primary_date": lr["eff_date"],
+                            "content_type": lr["item_content_type"],
+                            "source_platform": lr["item_platform"],
+                        }
+                    )
+                if not label:
+                    continue
+                vkey = (day, label.lower(), kind)
+                if vkey in seen_visit_keys:
+                    continue
+                seen_visit_keys.add(vkey)
+                recorded_visits.append(
+                    {
+                        "item_id": lr["item_id"],
+                        "visited_at": lr["eff_date"],
+                        "visited_end_at": lr["visited_end_at"],
+                        "place_label": label,
+                        "city": lr["city"] or "",
+                        "region": lr["region"] or "",
+                        "country": lr["country"] or "",
+                        "location_kind": kind,
+                        "activity_type": lr["activity_type"] or "",
+                        "distance_meters": float(lr["distance_meters"]) if lr["distance_meters"] is not None else None,
+                        "source": lr["source"] or "",
+                    }
+                )
+
+            # 4. Planned / Financial trail (transactions during trip + pre-trip destination/travel bookings)
+            tx_rows = conn.execute(
+                """
+                SELECT
+                    id, item_id, tx_date, account_name, payee, category, top_category, amount
+                FROM financial_transactions
+                WHERE is_transfer = 0
+                  AND is_investment = 0
+                  AND tx_date BETWEEN ? AND ?
+                ORDER BY tx_date ASC, ABS(amount) DESC
+                LIMIT 500
+                """,
+                (pre_tx_from, d_to),
+            ).fetchall()
+
+            planned_transactions: list[dict[str, Any]] = []
+            total_spent = 0.0
+            for tr in tx_rows:
+                tx_d = tr["tx_date"] or ""
+                is_during = d_from <= tx_d <= d_to
+                payee = tr["payee"] or ""
+                cat = tr["category"] or ""
+                top_cat = tr["top_category"] or ""
+                is_travel_cat = "travel" in f"{cat} {top_cat}".lower() or bool(booking_re.search(payee))
+                if not is_during:
+                    if not (is_travel_cat and _mentions_destination(f"{payee} {cat}")):
+                        continue
+                amt = float(tr["amount"] or 0.0)
+                if amt < 0:
+                    total_spent += abs(amt)
+                planned_transactions.append(
+                    {
+                        "id": tr["id"],
+                        "item_id": tr["item_id"],
+                        "tx_date": tx_d,
+                        "account_name": tr["account_name"] or "",
+                        "payee": payee,
+                        "category": cat or top_cat,
+                        "amount": round(amt, 2),
+                        "is_pre_trip": not is_during,
+                    }
+                )
+
+            # 5. Travel companions (canonical people appearing during the trip window)
+            comp_rows = conn.execute(
+                """
+                SELECT
+                    p.id AS person_id,
+                    p.display_name,
+                    p.relationship,
+                    COUNT(DISTINCT ip.item_id) AS item_count
+                FROM item_people ip
+                JOIN people p ON p.id = ip.person_id
+                WHERE p.status = 'active'
+                  AND COALESCE(p.is_primary_user, 0) = 0
+                  AND ip.item_id IN (
+                      SELECT id FROM items
+                      WHERE primary_date IS NOT NULL
+                        AND substr(primary_date, 1, 10) BETWEEN ? AND ?
+                  )
+                GROUP BY p.id
+                ORDER BY item_count DESC, p.display_name ASC
+                LIMIT 20
+                """,
+                (d_from, d_to),
+            ).fetchall()
+
+            companions = [
+                {
+                    "person_id": cr["person_id"],
+                    "display_name": cr["display_name"],
+                    "relationship": cr["relationship"] or "",
+                    "item_count": int(cr["item_count"] or 0),
+                }
+                for cr in comp_rows
+            ]
+
+        return {
+            "trip": {
+                "title": title or f"Trip ({d_from} – {d_to})",
+                "date_from": d_from,
+                "date_to": d_to,
+                "days_count": days_count,
+                "places": places or [],
+            },
+            "summary": {
+                "planned_bookings_count": len(planned_bookings),
+                "planned_transactions_count": len(planned_transactions),
+                "planned_total_spent": round(total_spent, 2),
+                "recorded_visits_count": len(recorded_visits),
+                "recorded_tracks_count": len(recorded_tracks),
+                "recorded_media_count": len(recorded_media),
+                "related_items_count": len(related_items),
+                "companions_count": len(companions),
+            },
+            "planned": {
+                "bookings": planned_bookings[:100],
+                "transactions": planned_transactions[:120],
+                "total_spent": round(total_spent, 2),
+            },
+            "recorded": {
+                "visits": recorded_visits[:150],
+                "tracks": recorded_tracks[:40],
+                "media": recorded_media[:60],
+                "total_media": len(recorded_media),
+            },
+            "related": {
+                "items": related_items[:120],
+                "companions": companions,
+            },
+        }
+
     def chronological_feed(
         self,
         *,

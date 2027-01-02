@@ -307,6 +307,23 @@ def analytics_map_trips(
     )
 
 
+@router.get("/map/trip-dossier")
+def analytics_map_trip_dossier(
+    request: Request,
+    date_from: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date_to: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    title: str | None = None,
+    places: str | None = None,
+) -> dict[str, Any]:
+    place_list = [p.strip() for p in places.split(",") if p.strip()] if places else []
+    return request.app.state.runtime.analytics.map_trip_dossier(
+        date_from=date_from,
+        date_to=date_to,
+        title=title,
+        places=place_list,
+    )
+
+
 @router.get("/world-geojson")
 def analytics_world_geojson() -> FileResponse:
     """Serve bundled Natural Earth 1:50m country polygons locally for 100% offline map rendering."""

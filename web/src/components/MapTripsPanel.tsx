@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   CalendarRange,
   Camera,
   Compass,
+  FileText,
   Globe2,
   Home,
   MapPin,
@@ -11,9 +13,10 @@ import {
   Plane,
   Search,
 } from 'lucide-react';
-import type { AnalyticsMapTripsResponse, MapFlightArc, MapTrip } from '../api/client';
+import { api, type AnalyticsMapTripsResponse, type MapFlightArc, type MapTrip } from '../api/client';
 import { formatDateShort, formatDwellDuration } from '../lib/mapLayers';
 import { itemThumbnailUrl } from '../lib/mediaUrls';
+import { MapTripDossierPanel } from './MapTripDossierPanel';
 
 interface Props {
   tripsData?: AnalyticsMapTripsResponse;
@@ -21,6 +24,7 @@ interface Props {
   flights: MapFlightArc[];
   onOpenTripOnMap: (trip: MapTrip) => void;
   onOpenFlightDay: (dateDay: string) => void;
+  onInspectItem: (itemId: string) => void;
 }
 
 const CATEGORY_META: Record<MapTrip['category'], { label: string; cls: string }> = {
@@ -35,11 +39,25 @@ export function MapTripsPanel({
   flights,
   onOpenTripOnMap,
   onOpenFlightDay,
+  onInspectItem,
 }: Props) {
   const [category, setCategory] = useState<'all' | MapTrip['category']>('all');
   const [selectedYear, setSelectedYear] = useState<string>('all');
   const [query, setQuery] = useState<string>('');
   const [showFlightLog, setShowFlightLog] = useState<boolean>(false);
+  const [dossierTrip, setDossierTrip] = useState<MapTrip | null>(null);
+
+  const { data: dossierData, isLoading: isDossierLoading } = useQuery({
+    queryKey: ['analytics-map-trip-dossier', dossierTrip?.id],
+    queryFn: () =>
+      api.getAnalyticsMapTripDossier({
+        date_from: dossierTrip!.date_from,
+        date_to: dossierTrip!.date_to,
+        title: dossierTrip!.title,
+        places: [...dossierTrip!.cities, ...dossierTrip!.regions, ...dossierTrip!.countries].join(','),
+      }),
+    enabled: dossierTrip !== null,
+  });
 
   const trips = tripsData?.trips || [];
   const availableYears = tripsData?.available_years || [];
@@ -142,6 +160,18 @@ export function MapTripsPanel({
           </span>
         )}
       </div>
+
+      {/* Trip Paper Trail Dossier */}
+      {dossierTrip && (
+        <MapTripDossierPanel
+          trip={dossierTrip}
+          data={dossierData}
+          isLoading={isDossierLoading}
+          onClose={() => setDossierTrip(null)}
+          onOpenTripOnMap={onOpenTripOnMap}
+          onInspectItem={onInspectItem}
+        />
+      )}
 
       {/* Trip Cards Grid */}
       {filteredTrips.length === 0 ? (
@@ -246,14 +276,28 @@ export function MapTripsPanel({
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-100 pt-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenTripOnMap(trip)}
-                      className="rounded-lg bg-teal-700 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-teal-800"
-                    >
-                      View Route on Map
-                    </button>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTripOnMap(trip)}
+                        className="rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-teal-800"
+                      >
+                        View Route
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDossierTrip(dossierTrip?.id === trip.id ? null : trip)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                          dossierTrip?.id === trip.id
+                            ? 'border-teal-600 bg-teal-50 text-teal-900'
+                            : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900'
+                        }`}
+                      >
+                        <FileText className="h-3 w-3" />
+                        Paper Trail
+                      </button>
+                    </div>
                     <Link
                       to={`/timeline?date_from=${encodeURIComponent(trip.date_from)}&date_to=${encodeURIComponent(trip.date_to)}`}
                       className="text-[11px] font-medium text-stone-600 hover:text-teal-800 hover:underline"

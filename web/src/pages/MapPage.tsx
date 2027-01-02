@@ -1346,6 +1346,7 @@ export function MapPage() {
           flights={mapData?.flights || []}
           onOpenTripOnMap={handleOpenTripOnMap}
           onOpenFlightDay={handleOpenFlightDay}
+          onInspectItem={(id) => setInspectItemId(id)}
         />
       )}
 

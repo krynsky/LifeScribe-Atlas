@@ -720,6 +720,123 @@ export async function demoApiFetch<T>(rawPath: string, init?: RequestInit): Prom
     const trips = (base.trips || []).filter((t: any) => String(t.start_date || '').startsWith(String(yr)));
     return { ...base, trips, total_trips: trips.length } as T;
   }
+  if (pathname === '/api/analytics/map/trip-dossier') {
+    const dateFrom = (params.get('date_from') || '').slice(0, 10);
+    const dateTo = (params.get('date_to') || dateFrom).slice(0, 10);
+    const title = params.get('title') || `Trip (${dateFrom} – ${dateTo})`;
+    const places = (params.get('places') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const allItems = (itemsData.items_summary || []) as Array<any>;
+    const inWindow = allItems.filter((it) => {
+      const d = String(it.primary_date || '').slice(0, 10);
+      return d && d >= dateFrom && d <= dateTo;
+    });
+    const bookingRe = /\b(flight|hotel|airbnb|itinerary|booking|reservation|receipt|boarding|ticket)\b/i;
+    const bookings = inWindow
+      .filter((it) => it.source_platform === 'ics_calendar' || bookingRe.test(String(it.title || '')))
+      .map((it) => ({
+        id: it.id,
+        title: it.title,
+        primary_date: it.primary_date,
+        content_type: it.content_type,
+        source_platform: it.source_platform,
+        domain: it.domain,
+        match_reason: it.source_platform === 'ics_calendar' ? 'Calendar itinerary' : 'Booking / receipt',
+        is_pre_trip: false,
+      }));
+    const bookingIds = new Set(bookings.map((b) => b.id));
+    const media = inWindow
+      .filter((it) => !bookingIds.has(it.id) && (it.content_type === 'photo' || it.content_type === 'video'))
+      .map((it) => ({
+        id: it.id,
+        title: it.title,
+        primary_date: it.primary_date,
+        content_type: it.content_type,
+        source_platform: it.source_platform,
+      }));
+    const tracks = inWindow
+      .filter((it) => it.content_type === 'location_history' || it.source_platform === 'gpx' || it.source_platform === 'google_timeline')
+      .map((it) => ({
+        id: it.id,
+        title: it.title,
+        primary_date: it.primary_date,
+        content_type: it.content_type,
+        source_platform: it.source_platform,
+      }));
+    const relatedItems = inWindow
+      .filter(
+        (it) =>
+          !bookingIds.has(it.id) &&
+          it.content_type !== 'photo' &&
+          it.content_type !== 'video' &&
+          it.content_type !== 'location_history' &&
+          it.content_type !== 'financial_record',
+      )
+      .map((it) => ({
+        id: it.id,
+        title: it.title,
+        primary_date: it.primary_date,
+        content_type: it.content_type,
+        source_platform: it.source_platform,
+        domain: it.domain,
+        word_count: Number(it.word_count || 0),
+      }));
+    const ledger = await loadFinanceLedger();
+    const txs = ((ledger?.transactions || []) as Array<any>)
+      .filter((tx) => {
+        const d = String(tx.tx_date || '').slice(0, 10);
+        return d && d >= dateFrom && d <= dateTo && !tx.is_transfer && !tx.is_investment;
+      })
+      .map((tx, idx) => ({
+        id: Number(tx.id ?? idx + 1),
+        item_id: String(tx.item_id || ''),
+        tx_date: String(tx.tx_date || ''),
+        account_name: String(tx.account_name || ''),
+        payee: String(tx.payee || ''),
+        category: String(tx.category || tx.top_category || ''),
+        amount: Number(tx.amount || 0),
+        is_pre_trip: false,
+      }));
+    const totalSpent = txs.reduce((acc, t) => (t.amount < 0 ? acc + Math.abs(t.amount) : acc), 0);
+    const visits = ((bundle.analytics_map_detail?.events || []) as Array<any>)
+      .filter((ev) => {
+        const d = String(ev.visited_at || '').slice(0, 10);
+        return d && d >= dateFrom && d <= dateTo;
+      })
+      .slice(0, 60)
+      .map((ev) => ({
+        item_id: String(ev.item_id || ''),
+        visited_at: ev.visited_at || null,
+        visited_end_at: ev.visited_end_at || null,
+        place_label: String(ev.place_label || ev.city || ev.country || 'Visited place'),
+        city: String(ev.city || ''),
+        region: String(ev.region || ''),
+        country: String(ev.country || ''),
+        location_kind: String(ev.location_kind || 'visit'),
+        activity_type: String(ev.activity_type || ''),
+        distance_meters: ev.distance_meters ?? null,
+        source: String(ev.source || 'google_timeline'),
+      }));
+
+    return {
+      trip: { title, date_from: dateFrom, date_to: dateTo, days_count: 1, places },
+      summary: {
+        planned_bookings_count: bookings.length,
+        planned_transactions_count: txs.length,
+        planned_total_spent: Math.round(totalSpent * 100) / 100,
+        recorded_visits_count: visits.length,
+        recorded_tracks_count: tracks.length,
+        recorded_media_count: media.length,
+        related_items_count: relatedItems.length,
+        companions_count: 0,
+      },
+      planned: { bookings, transactions: txs, total_spent: Math.round(totalSpent * 100) / 100 },
+      recorded: { visits, tracks, media, total_media: media.length },
+      related: { items: relatedItems, companions: [] },
+    } as T;
+  }
   if (pathname === '/api/analytics/world-geojson') return (await loadWorldGeo()) as T;
   if (pathname === '/api/analytics/domains') return bundle.analytics_domains as T;
   if (pathname === '/api/analytics/health') return bundle.analytics_health as T;
