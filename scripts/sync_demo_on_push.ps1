@@ -103,7 +103,7 @@ if (-not $shouldSync) {
 }
 
 if (-not (Test-Path (Join-Path $WebsiteRepo ".git"))) {
-    Write-Host "[demo-sync] Website repo not found at '$WebsiteRepo'; skipping local sync (GitHub Actions will handle it if configured)." -ForegroundColor Yellow
+    Write-Host "[demo-sync] Website repo not found at '$WebsiteRepo'; skipping local sync (run scripts/publish_demo.ps1 once available)." -ForegroundColor Yellow
     exit 0
 }
 

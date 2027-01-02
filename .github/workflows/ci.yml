@@ -41,6 +41,10 @@ jobs:
       - name: Run pytest suite
         run: uv run pytest -q
 
+      - name: Verify static demo snapshot export
+        if: matrix.os == 'ubuntu-latest'
+        run: uv run python scripts/export_demo_data.py
+
   frontend-build:
     name: Frontend Typecheck & Builds
     runs-on: ubuntu-latest
