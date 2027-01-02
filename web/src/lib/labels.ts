@@ -129,6 +129,8 @@ export function formatTypeCategory(key: string | null | undefined): string {
 const SOURCE_PLATFORM_LABELS: Record<string, string> = {
   wordpress: 'WordPress',
   google_timeline: 'Google Timeline',
+  gpx: 'GPX Track',
+  ics_calendar: 'Calendar (ICS)',
   facebook: 'Facebook',
   instagram: 'Instagram',
   threads: 'Threads',

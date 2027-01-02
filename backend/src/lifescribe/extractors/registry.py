@@ -21,6 +21,7 @@ from lifescribe.extractors.archive_formats import (
     VcardExtractor,
     VisioVsdxExtractor,
 )
+from lifescribe.extractors.calendar_gpx import GpxTrackExtractor, IcsCalendarExtractor
 from lifescribe.extractors.career_exports import (
     LinkedInExportExtractor,
     ResumeDocxExtractor,
@@ -137,6 +138,8 @@ class ExtractorRegistry:
         defaults: list[BaseExtractor] = extractors if extractors is not None else [
             GoogleTimelineExtractor(),
             KmlLocationExtractor(),
+            GpxTrackExtractor(),
+            IcsCalendarExtractor(),
             WordPressMarkdownArchiveExtractor(),
             WordPressWxrExtractor(),
             InstagramExportExtractor(),
@@ -241,7 +244,7 @@ def get_capabilities() -> dict[str, Any]:
             | TRANSCRIPT_EXTENSIONS
             | OUTLOOK_EXTENSIONS
             | ICQ_EXTENSIONS
-            | {".opml", ".ged", ".js", ".kml", ".qif", ".vcf", ".vsdx", ".bmpr", ".msg", ".zip"}
+            | {".opml", ".ged", ".js", ".kml", ".gpx", ".ics", ".ical", ".qif", ".vcf", ".vsdx", ".bmpr", ".msg", ".zip"}
         ),
         "outlook_pst_available": pypff_available,
         "exiftool_available": bool(exiftool_path),

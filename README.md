@@ -96,7 +96,7 @@ LifeScribe Atlas organizes your personal digital footprint into two main sidebar
 
 ## 📦 Supported Formats & Data Sources
 
-LifeScribe Atlas includes **41 dedicated extractors** (plus 1 fallback inventory recorder) under `backend/src/lifescribe/extractors/` supporting **58 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance:
+LifeScribe Atlas includes **43 dedicated extractors** (plus 1 fallback inventory recorder) under `backend/src/lifescribe/extractors/` supporting **61 directly indexed file extensions**, **6 audio formats** (metadata inventory + optional Whisper transcription), and **15 legacy binary formats** with built-in conversion guidance:
 
 | Category | Extractors | Supported Data Sources / Formats |
 |---|---:|---|
@@ -106,8 +106,8 @@ LifeScribe Atlas includes **41 dedicated extractors** (plus 1 fallback inventory
 | **Messaging, Email & Calls** | 7 | Outlook `.pst`, Outlook `.msg`, Google Voice (distinct `sms_log`, `call_log`, and `voicemail` with in-place MP3 streaming), SMS Backup & Restore XML, OPML / generic SMS XML, Trillian chat logs, Legacy ICQ logs |
 | **Social Media, Blogs & Web** | 6 | Instagram & Threads exports (with automatic SHA-256 cross-post deduplication), Facebook exports, Twitter/X archives, WordPress Markdown Archive Kit vaults, WordPress WXR XML, Netscape / Firefox / Delicious bookmarks HTML |
 | **Photos, Video & Transcripts** | 3 | Photos (EXIF, GPS, XMP, MWG-RS face tags), Videos (QuickTime/EXIF metadata via optional `exiftool`), Transcripts (`.srt`, `.vtt`, `.txt` sidecars) |
-| **Location & Maps** | 2 | Google Timeline / Location History JSON, KML location tracks |
-| **Documents & Diagrams** | 3 | Text & Office (`.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.xml`, `.html`, `.url`, `.pdf`, `.docx`, `.xlsx`, `.xls`, `.pptx`, `.eml`), Microsoft Visio (`.vsdx`), Balsamiq (`.bmpr`) |
+| **Location & Maps** | 3 | Google Timeline / Location History JSON, KML location tracks, GPX GPS tracks & waypoints (`.gpx`) |
+| **Documents, Calendars & Diagrams** | 4 | Text & Office (`.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.xml`, `.html`, `.url`, `.pdf`, `.docx`, `.xlsx`, `.xls`, `.pptx`, `.eml`), ICS Calendars (`.ics`, `.ical`), Microsoft Visio (`.vsdx`), Balsamiq (`.bmpr`) |
 | **Contacts & Genealogy** | 3 | GEDCOM (`.ged`) family trees (with cached portrait resolution & 23andMe Ancestry), Google Contacts CSV, vCard (`.vcf`) |
 
 - **Offline Geocoding:** Bundled country polygons (`countries.geojson`) and offline city/region resolution (`geonamescache`) — zero external geocoding API calls.

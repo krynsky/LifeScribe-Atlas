@@ -679,7 +679,7 @@ export function SourcesPage() {
                 Supported File Types &amp; Platform Data Imports
               </div>
               <div className="text-xs text-stone-500">
-                41 dedicated extractors · 58 indexed file extensions · Health, Finance, Career, Messaging, Social, Media, Maps, Documents &amp; Genealogy
+                43 dedicated extractors · 61 indexed file extensions · Health, Finance, Career, Messaging, Social, Media, Maps, Calendars, Documents &amp; Genealogy
               </div>
             </div>
           </div>
@@ -702,7 +702,7 @@ export function SourcesPage() {
               <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="font-semibold text-stone-900">Supported Data Sources &amp; Extractors (Auto-Detected)</div>
-                  <span className="text-[11px] font-medium text-teal-700">41 extractors · 58 extensions</span>
+                  <span className="text-[11px] font-medium text-teal-700">43 extractors · 61 extensions</span>
                 </div>
                 <p className="mt-1 text-[11px] text-stone-500">
                   Unzip downloaded archive bundles into a folder and add it above — LifeScribe detects each format automatically:
@@ -754,14 +754,14 @@ export function SourcesPage() {
                         },
                         {
                           category: 'Location & Maps',
-                          count: 2,
-                          sources: 'Google Timeline / Location History JSON, KML location files',
+                          count: 3,
+                          sources: 'Google Timeline / Location History JSON, KML location files, GPX GPS tracks & waypoints (.gpx)',
                         },
                         {
-                          category: 'Documents & Diagrams',
-                          count: 3,
+                          category: 'Documents, Calendars & Diagrams',
+                          count: 4,
                           sources:
-                            'Text & Office (.txt, .md, .csv, .tsv, .json, .xml, .html, .url, .pdf, .docx, .xlsx, .xls, .pptx, .eml), Microsoft Visio (.vsdx), Balsamiq (.bmpr)',
+                            'Text & Office (.txt, .md, .csv, .tsv, .json, .xml, .html, .url, .pdf, .docx, .xlsx, .xls, .pptx, .eml), ICS Calendars (.ics, .ical), Microsoft Visio (.vsdx), Balsamiq (.bmpr)',
                         },
                         {
                           category: 'Contacts & Genealogy',
@@ -790,8 +790,11 @@ export function SourcesPage() {
                       '.docx',
                       '.eml',
                       '.gdoc',
+                      '.gpx',
                       '.htm',
                       '.html',
+                      '.ical',
+                      '.ics',
                       '.json',
                       '.kml',
                       '.log',
